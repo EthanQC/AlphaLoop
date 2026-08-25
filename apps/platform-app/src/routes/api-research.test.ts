@@ -129,6 +129,16 @@ describe("research submission/promotion API (POST /api/research*)", () => {
       expect(response.status).toBe(201);
       expect(response.headers.get("content-type")).toContain("application/json");
     });
+
+    it("redirects an operation request before creating a task or reserving quota", async () => {
+      const tick = vi.fn(async () => true);
+      await startServer({ tick });
+      const response = await postForm("/api/research", { question: "帮我把 NVDA 加到自选" }, withBearer(tokenA));
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe("/settings/watchlist");
+      expect(new ResearchTaskRepository(db).listForOwner(memberA.id)).toEqual([]);
+      expect(tick).not.toHaveBeenCalled();
+    });
   });
 
   describe("POST /api/research", () => {
@@ -145,6 +155,23 @@ describe("research submission/promotion API (POST /api/research*)", () => {
       const payload = (await response.json()) as { ok: boolean; field?: string };
       expect(payload.ok).toBe(false);
       expect(payload.field).toBe("question");
+    });
+
+    it.each([
+      ["请暂停我的 NVDA 提醒", "/settings/alerts"],
+      ["帮我新建一条仓位纪律", "/strategy"],
+      ["批准刚才那条提案", "/paper"],
+      ["帮我买入 2 股 QQQ", "/paper"]
+    ])("preflights %s without consuming research quota", async (question, redirect) => {
+      await startServer();
+      const response = await post("/api/research", { question }, withBearer(tokenA));
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual(expect.objectContaining({
+        ok: false,
+        reason: "operational_intent",
+        redirect
+      }));
+      expect(new ResearchTaskRepository(db).listForOwner(memberA.id)).toEqual([]);
     });
 
     it("enqueues via bearer identity and returns {ok, taskId, redirect}", async () => {

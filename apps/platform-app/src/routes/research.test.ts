@@ -227,6 +227,16 @@ describe("research route (GET /research/<id>)", () => {
       expect(body).toContain("跳过：未找到 TSLA.US 行情");
 
       expect(body).not.toContain("研究执行 P8 上线"); // old placeholder must be gone
+
+      const conclusionAt = body.indexOf("核心结论");
+      const comparisonAt = body.indexOf("与我的论点/纪律对照");
+      const actionAt = body.indexOf("建议动作");
+      const dataAt = body.indexOf("数据表");
+      const evidenceAt = body.indexOf("证据链");
+      expect(conclusionAt).toBeLessThan(comparisonAt);
+      expect(comparisonAt).toBeLessThan(actionAt);
+      expect(actionAt).toBeLessThan(dataAt);
+      expect(dataAt).toBeLessThan(evidenceAt);
     });
 
     it("degraded shows the amber banner in addition to the (still real) verdict", async () => {

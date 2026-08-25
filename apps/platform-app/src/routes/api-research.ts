@@ -142,6 +142,35 @@ function unauthorized(res: ServerResponse): void {
 
 const FORM_URLENCODED_CONTENT_TYPE = "application/x-www-form-urlencoded";
 
+export interface ResearchOperationRedirect {
+  reason: "operational_intent";
+  redirect: "/settings/watchlist" | "/settings/alerts" | "/strategy" | "/paper";
+  message: string;
+}
+
+export function preflightResearchOperation(question: string): ResearchOperationRedirect | null {
+  const text = question.trim();
+  const imperative = /(帮我|请|新建|创建|添加|加到|删除|移除|暂停|恢复|设置|修改|改成|设为|批准|审批|拒绝|减半|下单|执行|调仓)/u.test(text)
+    || /^(买入|卖出)\s*\d/u.test(text)
+    || /(帮我|请).*(买入|卖出)/u.test(text);
+  if (!imperative) {
+    return null;
+  }
+  if (/(提醒|预警|阈值)/u.test(text)) {
+    return { reason: "operational_intent", redirect: "/settings/alerts", message: "这是提醒配置，不占用研究额度；请到提醒设置处理。" };
+  }
+  if (/(自选|标的池|关注列表|关注标的)/u.test(text)) {
+    return { reason: "operational_intent", redirect: "/settings/watchlist", message: "这是关注列表配置，不占用研究额度；请到关注列表处理。" };
+  }
+  if (/(规则|纪律|策略|论点|记忆)/u.test(text)) {
+    return { reason: "operational_intent", redirect: "/strategy", message: "这是策略配置，不占用研究额度；请到策略页处理。" };
+  }
+  if (/(批准|审批|拒绝|减半|提案|买入|卖出|下单|调仓)/u.test(text)) {
+    return { reason: "operational_intent", redirect: "/paper", message: "这是模拟盘/审批操作，不占用研究额度；审批必须由本人在飞书卡片点击。" };
+  }
+  return null;
+}
+
 /** True for a browser `<form method="post">` submission (home.ts's question
  * box) - see module header's "TWO SUBMISSION SHAPES". Matched as a prefix,
  * not an exact string, since a real browser sends
@@ -193,6 +222,17 @@ async function handleSubmit(req: IncomingMessage, res: ServerResponse, deps: Api
   const question = typeof body.question === "string" ? body.question.trim() : "";
   if (!question) {
     sendJson(res, 400, { ok: false, error: "缺少 question 字段", field: "question" });
+    return;
+  }
+
+  const operation = preflightResearchOperation(question);
+  if (operation) {
+    if (isFormSubmit) {
+      res.writeHead(303, { Location: operation.redirect });
+      res.end();
+      return;
+    }
+    sendJson(res, 409, { ok: false, ...operation });
     return;
   }
 

@@ -556,10 +556,10 @@ function renderVerdictBody(task: ResearchTask, archiveActions: Html): Html {
   return html`${banner}
     <div class="bento">${renderHeaderCard(task)}</div>
     <div class="bento" style="margin-top:10px">${renderConclusionCard(result, task.finishedAt)}</div>
-    <div class="bento" style="margin-top:10px">${renderKeyPointsCard(result.keyPoints)}</div>
-    <div class="bento" style="margin-top:10px">${renderDataTableCard(result.dataTable)}</div>
     <div class="bento" style="margin-top:10px">${renderComparisonCard(result.comparison)}</div>
     <div class="bento" style="margin-top:10px">${renderSuggestedActionCard(result.suggestedAction)}</div>
+    <div class="bento" style="margin-top:10px">${renderKeyPointsCard(result.keyPoints)}</div>
+    <div class="bento" style="margin-top:10px">${renderDataTableCard(result.dataTable)}</div>
     <div class="bento" style="margin-top:10px">${renderEvidenceCard(result.evidence)}</div>
     <div class="bento" style="margin-top:10px">${renderProcessDetailsCard(task, result.skipped)}</div>
     ${archiveActions}`;
