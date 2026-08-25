@@ -3490,6 +3490,65 @@ describe("round 6 - deploy-path checks", () => {
     });
   });
 
+  describe("public tunnel health", () => {
+    const runningCloudflared = {
+      label: "com.cloudflare.cloudflared",
+      expectedDomain: "system",
+      loadedDomains: ["system"],
+      state: "running"
+    };
+
+    it("accepts a running system connector and a real platform-app health contract", async () => {
+      const analysis = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        publicTunnel: {
+          launchdJob: runningCloudflared,
+          publicUrl: "https://reports.example/health",
+          healthProbe: { ok: true, status: 200, body: { ok: true, service: "platform-app" } }
+        }
+      }));
+      expect(analysis.findings.filter((finding) => finding.code.startsWith("public-tunnel."))).toEqual([]);
+    });
+
+    it("fails when cloudflared is absent, duplicated, or not running", async () => {
+      const analysis = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        publicTunnel: {
+          launchdJob: { ...runningCloudflared, loadedDomains: ["user"], state: "exited" },
+          publicUrl: "https://reports.example/health",
+          healthProbe: { ok: true, status: 200, body: { ok: true, service: "platform-app" } }
+        }
+      }));
+      const codes = analysis.findings.map((finding) => finding.code);
+      expect(codes).toContain("public-tunnel.cloudflared_not_loaded");
+      expect(codes).toContain("public-tunnel.duplicate_user_connector");
+      expect(analysis.ok).toBe(false);
+    });
+
+    it("fails closed on missing URL, unreachable public health, and a wrong response", async () => {
+      const missing = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        publicTunnel: { launchdJob: runningCloudflared, publicUrl: null }
+      }));
+      expect(missing.findings.find((finding) => finding.code === "public-tunnel.public_url_missing")?.severity).toBe("error");
+
+      const unreachable = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        publicTunnel: {
+          launchdJob: runningCloudflared,
+          publicUrl: "https://reports.example/health",
+          healthProbe: { ok: false, error: "timeout" }
+        }
+      }));
+      expect(unreachable.findings.find((finding) => finding.code === "public-tunnel.unreachable")?.severity).toBe("error");
+
+      const wrong = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        publicTunnel: {
+          launchdJob: runningCloudflared,
+          publicUrl: "https://reports.example/health",
+          healthProbe: { ok: true, status: 200, body: { ok: true, service: "wrong-service" } }
+        }
+      }));
+      expect(wrong.findings.find((finding) => finding.code === "public-tunnel.unexpected_body")?.severity).toBe("error");
+    });
+  });
+
   describe("S3h: where a public report card actually lands", () => {
     it("fails the gate when FEISHU_GROUP_CHAT_ID and PLATFORM_PUBLIC_BASE_URL are unset", async () => {
       // The deploy target's shape today (verified read-only; the values, when

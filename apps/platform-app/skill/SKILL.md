@@ -85,7 +85,7 @@ skill 的配置只有两个键，两者都是 per-member（不同成员配置不
 
 | 页面 | 说明 |
 | --- | --- |
-| `GET /` | 首页。 |
+| `GET /` | 今日决策：首页先显示 action / watch / quiet 结论，再下钻证据与个人状态。 |
 | `GET /strategy` | 我的纪律 + 我的论点/策略卡 + 圈子公开区，三段式。 |
 | `GET /member/<id>` | 某成员的名片（公开策略卡 + 公开论点清单）。 |
 | `GET /stock/<symbol>` | 个股页：公共分析 + 「我的论点卡」（只含调用者本人的论点与他人**公开**的论点）。 |
@@ -102,12 +102,12 @@ skill 的配置只有两个键，两者都是 per-member（不同成员配置不
 
 同一枚 token 也能读这些页面。写的边界见下。
 
-### 只有本机 CLI / 飞书能做的（`tools.json` 的 `existing_but_not_yet_http`）
+### 当前不开放 Bearer 写入的能力（`tools.json` 的 `existing_but_not_yet_http`）
 
 | 能力 | 现状 |
 | --- | --- |
-| 提醒（alert）增删改查 | 已上线，但只有本机 CLI（`market-alerts.mjs`：`add`/`remove`/`pause`/`resume`/`feedback`/`list`），或者直接在飞书里让机器人代跑同一条命令。**没有** bearer HTTP 端点，skill 不能远程调用。 |
-| 提案（proposal）发起 | 已上线，创建仍是本机 CLI（`proposals.mjs create`）或飞书对话；HTTP 侧只有只读的 `GET /proposal/<id>`。审批永远只认成员本人点自己单聊里的卡片。 |
+| 提醒（alert）增删改查 | 浏览器可在 `/settings/alerts` 管理；本机 CLI/飞书也可操作。**没有** bearer HTTP 端点，所以这个 skill 仍不能远程改提醒。 |
+| 提案（proposal）发起 | 浏览器可在 `/paper` 创建待审批提案；本机 CLI/飞书也可创建。Bearer API 侧仍只有只读 `GET /proposal/<id>`。任何入口都只创建 pending，审批永远只认成员本人点自己单聊里的卡片。 |
 | 按需个股分析 | 已上线，本机 CLI `stock-analysis.mjs analyze <SYMBOL>`，或在飞书里让机器人跑。**只读、不入库**：给提问者渲染一份该标的的分析，不写公共分析库、不写预测表。公开那份在 `GET /stock/<symbol>`。 |
 
 ## 写权限边界（务必读）

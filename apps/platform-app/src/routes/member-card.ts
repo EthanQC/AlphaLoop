@@ -6,7 +6,7 @@
  * `members`, `theses`, `official_paper_snapshots`, or `research_tasks`.
  *
  * SELF-MAINTAINED FIELDS (req §1.8: 「风险偏好与股票偏好标签（本人自己维护）」
- * 「模拟盘战绩（本人可选择开/关，默认对圈内成员展示）」): `members.risk_tags`,
+ * 「模拟盘战绩（本人可选择开/关）」): `members.risk_tags`,
  * `members.stock_tags` and `members.show_performance` have existed since the
  * identity migration and this page has always READ them - but until 2026-07-30
  * no CLI, API or Feishu path could CHANGE them after `members.mjs add`

@@ -1723,7 +1723,7 @@ describe("round 6: deploy.sh stops at the first failed step", () => {
     // same way loadLocalEnv does.
     writeFileSync(
       join(root, ".env.local"),
-      "# sandbox\nFEISHU_GROUP_CHAT_ID=oc_sandbox_group\nPLATFORM_PUBLIC_BASE_URL=\"https://alphaloop.invalid\"\n"
+      "# sandbox\nFEISHU_GROUP_CHAT_ID=oc_sandbox_group\nPLATFORM_PUBLIC_BASE_URL=\"https://alphaloop.invalid\"\nFEISHU_CARD_ENCRYPT_KEY=sandbox-encrypt-key\n"
     );
 
     // Each stub logs what it was asked to do and honours one injection env
@@ -2185,7 +2185,8 @@ describe("round 6: deploy.sh stops at the first failed step", () => {
       "FEISHU_GROUP_CHAT_ID=''",
       "  PLATFORM_PUBLIC_BASE_URL = ignored, there is a space before the =",
       "PLATFORM_PUBLIC_BASE_URL=\"https://alphaloop.invalid\"",
-      "FEISHU_GROUP_CHAT_ID='oc_real_group'"
+      "FEISHU_GROUP_CHAT_ID='oc_real_group'",
+      "FEISHU_CARD_ENCRYPT_KEY='sandbox-encrypt-key'"
     ].join("\n"));
     delete runbook.env.FEISHU_GROUP_CHAT_ID;
     delete runbook.env.PLATFORM_PUBLIC_BASE_URL;
@@ -2335,7 +2336,7 @@ describe("round 6: deploy.sh stops at the first failed step", () => {
     const runbook = makeRunbook("alphaloop-r8-preflight-blank-");
     writeFileSync(
       join(runbook.root, ".env.local"),
-      "FEISHU_GROUP_CHAT_ID=\"   \"\nPLATFORM_PUBLIC_BASE_URL=\"https://alphaloop.invalid\"\n"
+      "FEISHU_GROUP_CHAT_ID=\"   \"\nPLATFORM_PUBLIC_BASE_URL=\"https://alphaloop.invalid\"\nFEISHU_CARD_ENCRYPT_KEY=sandbox-encrypt-key\n"
     );
     delete runbook.env.FEISHU_GROUP_CHAT_ID;
     delete runbook.env.PLATFORM_PUBLIC_BASE_URL;
@@ -2511,7 +2512,7 @@ describe("task 28: a full deploy.sh run converges on the first try", () => {
     const callLog = join(root, "calls.log");
     writeFileSync(
       join(root, ".env.local"),
-      "FEISHU_GROUP_CHAT_ID=oc_sandbox_group\nPLATFORM_PUBLIC_BASE_URL=\"https://alphaloop.invalid\"\n"
+      "FEISHU_GROUP_CHAT_ID=oc_sandbox_group\nPLATFORM_PUBLIC_BASE_URL=\"https://alphaloop.invalid\"\nFEISHU_CARD_ENCRYPT_KEY=sandbox-encrypt-key\n"
     );
 
     const stubBin = (name: string, body: string) => {

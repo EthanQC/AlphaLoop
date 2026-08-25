@@ -53,7 +53,8 @@ const snapshot = {
   gitHead: gitCheckout.head,
   openclawCron: readOpenClawCronJobs(),
   notificationRouting: readNotificationRouting(),
-  approvalCallback: readApprovalCallbackConfiguration()
+  approvalCallback: readApprovalCallbackConfiguration(),
+  publicTunnel: readPublicTunnelConfiguration()
 };
 
 // `launchdJobs` is already scoped to exactly the labels this repo owns (it is
@@ -124,6 +125,23 @@ function readApprovalCallbackConfiguration() {
     signingKeyConfigured: Boolean(String(localEnv.FEISHU_CARD_ENCRYPT_KEY ?? localEnv.FEISHU_ENCRYPT_KEY ?? "").trim()),
     publicUrl
   };
+}
+
+function readPublicTunnelConfiguration() {
+  const base = String(localEnv.PLATFORM_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/u, "");
+  let publicUrl = null;
+  try {
+    const parsed = new URL(base);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      publicUrl = `${base}/health`;
+    }
+  } catch {
+    publicUrl = null;
+  }
+  const [launchdJob] = readLaunchdJobStates([
+    { label: "com.cloudflare.cloudflared", domain: "system", slug: "cloudflared" }
+  ]);
+  return { launchdJob, publicUrl };
 }
 
 function readRecentRunnerResults() {

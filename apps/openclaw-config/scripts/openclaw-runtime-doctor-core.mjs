@@ -421,6 +421,7 @@ export async function analyzeOpenClawRuntimeSnapshot(snapshot = {}) {
     { name: "alerts-poller-health", run: () => checkAlertsPollerHealth(snapshot, nowMs) },
     { name: "scheduled-job-heartbeat", run: () => checkScheduledJobHeartbeats(snapshot, nowMs) },
     { name: "platform-app-health", run: () => checkPlatformAppHealth(snapshot) },
+    { name: "public-tunnel-health", run: () => checkPublicTunnelHealth(snapshot) },
     { name: "approval-callback-health", run: () => checkApprovalCallbackHealth(snapshot) },
     { name: "memoryd-health", run: () => checkMemorydHealth(snapshot) },
     { name: "broker-executor-health", run: () => checkBrokerExecutorHealth(snapshot) },
@@ -1657,6 +1658,77 @@ async function checkApprovalCallbackHealth(snapshot) {
     findings.push(severity(
       "approval-callback.unexpected_status",
       `公开飞书回调 GET 应由应用以 405 拒绝（证明路径到达且不会执行动作），实际为 HTTP ${String(probe.status)}：${publicUrl}。`
+    ));
+  }
+  return findings;
+}
+
+async function checkPublicTunnelHealth(snapshot) {
+  const config = snapshot.publicTunnel;
+  if (!config) return [];
+  const severity = deployTargetSeverityFor(snapshot);
+  const findings = [];
+  const service = config.launchdJob;
+  const loadedDomains = Array.isArray(service?.loadedDomains) ? service.loadedDomains : [];
+
+  if (!loadedDomains.includes("system")) {
+    findings.push(severity(
+      "public-tunnel.cloudflared_not_loaded",
+      "系统域 com.cloudflare.cloudflared 未加载；公网入口不会随开机保持在线。它由 cloudflared service install 管理，不要改装仓库内的 token 模式 LaunchAgent。"
+    ));
+  } else if (service?.state !== "running") {
+    findings.push(severity(
+      "public-tunnel.cloudflared_not_running",
+      `系统域 com.cloudflare.cloudflared 已加载但状态不是 running（当前 ${service?.state ?? "未知"}）。请检查 /etc/cloudflared/config.yml 和系统日志。`
+    ));
+  }
+  if (loadedDomains.includes("user")) {
+    findings.push(error(
+      "public-tunnel.duplicate_user_connector",
+      "同时发现用户域 cloudflared connector；它会与系统域 named tunnel 并行运行。请保留系统域 com.cloudflare.cloudflared，停用重复的用户级 connector。"
+    ));
+  }
+
+  const publicUrl = String(config.publicUrl ?? "").trim();
+  if (!publicUrl) {
+    findings.push(severity(
+      "public-tunnel.public_url_missing",
+      "PLATFORM_PUBLIC_BASE_URL 未配置，无法验证公网 /health。只检查是否配置，不输出地址之外的任何敏感值。"
+    ));
+    return findings;
+  }
+
+  let probe = config.healthProbe;
+  if (!probe) {
+    const fetchImpl = typeof snapshot.fetchImpl === "function" ? snapshot.fetchImpl : fetch;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    try {
+      const response = await fetchImpl(publicUrl, { method: "GET", redirect: "manual", signal: controller.signal });
+      let body = null;
+      try { body = await response.json(); } catch { /* reported as unexpected body below */ }
+      probe = { ok: true, status: response.status, body };
+    } catch (error) {
+      probe = { ok: false, error: describeError(error) };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  if (!probe.ok) {
+    findings.push(severity(
+      "public-tunnel.unreachable",
+      `公网健康检查不可达（${publicUrl}）：${probe.error ?? "未知错误"}。本检查只发送 GET。`
+    ));
+  } else if (Number(probe.status) !== 200) {
+    findings.push(severity(
+      "public-tunnel.unexpected_status",
+      `公网 /health 应返回 HTTP 200，实际为 ${String(probe.status)}：${publicUrl}。`
+    ));
+  } else if (probe.body?.ok !== true || probe.body?.service !== "platform-app") {
+    findings.push(severity(
+      "public-tunnel.unexpected_body",
+      `公网 /health 响应不符合 platform-app 契约，期望 {ok:true,service:"platform-app"}，实际 ${JSON.stringify(probe.body)}。`
     ));
   }
   return findings;

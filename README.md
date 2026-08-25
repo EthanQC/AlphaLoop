@@ -24,6 +24,8 @@
 - `reports/weekly`：中文周报 Markdown。
   （两个目录里 2026-07-30 之前的 `.pdf` 是历史文件：PDF 已按需求 §0.4 退役，现在只产出 Markdown，平台阅读页是唯一正文入口。）
 
+交易事实、成员配置、论点版本和决策简报以 SQLite 为唯一真源（当前 `SCHEMA_VERSION 22`）。memoryd 只接收 owner-scoped 写入镜像，镜像失败不会改变纪律检查、提案审批或券商执行判断；当前版本不从 prose/向量记忆反向驱动交易。
+
 ## 常用命令
 
 `pnpm test` 对仓库里真实的 `runtime/`（含 `trading.sqlite` 和长桥限流账本）是只读的：`test/runtime-write-guard.ts` 在每个用例前后、`test/global-setup.ts` 在整轮前后各比对一次该目录，任何写入都会让对应用例失败（见 5df98b9）。
@@ -47,6 +49,8 @@ pnpm paper:submit-official-equity -- buy QQQ.US 1
 pnpm platform:dev
 pnpm platform:start
 ```
+
+登录平台后，关注列表与提醒在 `/settings/watchlist`、`/settings/alerts` 管理，策略与论点在 `/strategy` 管理，待审批模拟盘提案可直接在 `/paper` 创建。网页写操作都有 owner 校验与 CSRF；创建提案只生成待审批记录并发本人飞书卡片，不直接调用券商。
 
 ## 调度
 
@@ -89,14 +93,14 @@ id -un                                                   # 记下这个用户名
 git -C ~/AlphaLoop status --porcelain | grep -v '^??'    # 必须无输出（未跟踪的 reports/ 产物不算）
 zsh -lc 'command -v pnpm node docker'                    # 三个都要有
 sudo -n true                                             # 见下面「sudo 要不要密码」
-grep -E '^(FEISHU_GROUP_CHAT_ID|PLATFORM_PUBLIC_BASE_URL)=' ~/AlphaLoop/.env.local
+grep -E '^(FEISHU_GROUP_CHAT_ID|PLATFORM_PUBLIC_BASE_URL|FEISHU_CARD_ENCRYPT_KEY|FEISHU_ENCRYPT_KEY)=' ~/AlphaLoop/.env.local
 ```
 
 第三条必须走 login shell：mini 上 `ssh … 'command -v docker'` 什么都不返回，`ssh … zsh -lc 'command -v docker'` 才返回 `/opt/homebrew/bin/docker`。Homebrew 的 PATH 只在 login shell 里，第 7 步会踩到这一点。
 
 **sudo 要不要密码，决定你能怎么跑。** 第 3 步是 `sudo zsh install-system-daemons.sh`。`sudo -n true` 打印「a password is required」就说明这台机器的 sudo 要密码（mini 上 2026-07-29 只读实测就是这样），那么**这次部署必须跑在一个有终端的会话里**。要密码的 sudo + 没有终端（`nohup … &`、`ssh host '<命令>'` 都是这种）会让第 0/1/2 步成功、第 3 步以 `sudo: no tty present` 失败，后续系统服务安装和验收都不执行。脚本会在第 0 步之前以退出码 3 拦住这种确定失败的跑法。
 
-**最后一条是配置。** `FEISHU_GROUP_CHAT_ID` 和 `PLATFORM_PUBLIC_BASE_URL` 没配时，`deploy.sh` 会以退出码 3 拒绝启动。注意它拒绝的是**脚本自己**——下面那条命令里手敲的 `git pull` 排在它前面，已经把检出换成新代码了。所以要么先把这两个变量补进 `.env.local` 再开始，要么明确接受「新代码 + 旧 dist + 旧 daemon」这个中间态并带上 `DEPLOY_ALLOW_MISSING_CONFIG=yes`。
+**最后一条是配置。** `FEISHU_GROUP_CHAT_ID`、`PLATFORM_PUBLIC_BASE_URL` 和审批回调签名密钥（`FEISHU_CARD_ENCRYPT_KEY` 或兼容键 `FEISHU_ENCRYPT_KEY`）缺任一项时，`deploy.sh` 会以退出码 3 拒绝启动。注意它拒绝的是**脚本自己**——下面那条命令里手敲的 `git pull` 排在它前面，已经把检出换成新代码了。所以要么先把变量补进 `.env.local` 再开始，要么明确接受「新代码 + 旧 dist + 旧 daemon」这个中间态并带上 `DEPLOY_ALLOW_MISSING_CONFIG=yes`。
 
 工作区有已跟踪文件的本地改动时，第 0 步的 `git pull --ff-only` 会中止——部署脚本会**先**检查这一点并把文件名打出来，而不是让 git 报一句看不出后果的话。
 
@@ -147,7 +151,7 @@ DEPLOY_ACK_GATEWAY_RESTART=yes DEPLOY_FROM_STEP=3 zsh apps/openclaw-config/scrip
 
 **第 0 步之前的 sudo 预检。** 三个条件同时成立时，脚本以退出码 3 拒绝启动、**一步都不跑**：这次运行会跑到第 3 步、`sudo -n true` 说要密码、并且 stdin 不是终端。任何一个不成立都放行（NOPASSWD 的机器、tmux/前台会话、`DEPLOY_FROM_STEP=4` 跳过第 3 步）。这三条同时成立时第 3 步必然失败；确认这台机器不要密码就显式写 `DEPLOY_ALLOW_SUDO_PROMPT=yes`。
 
-**第 0 步之前的配置预检。** 脚本会先看 `FEISHU_GROUP_CHAT_ID` 和 `PLATFORM_PUBLIC_BASE_URL`（进程环境优先，其次 `.env.local`，解析规则和 daemon 用的 `loadLocalEnv` 一致）。缺任何一个就以退出码 3 停下，**一步都不跑**。判空和 doctor 一样是 `trim()` 之后再看长度：`FEISHU_GROUP_CHAT_ID="   "` 算**没配**（2026-07-29 之前它能通过预检，九步跑完之后第 8 步才报 `no_group_chat`）；"环境里导出了但值是空的"也算没配，因为 doctor 那边 `process.env` 会盖掉 `.env.local` 的值。原因是这两个变量正是 doctor 会报 error 的那两个：mini 上它们今天都没配，所以第 0-7 步可以全部成功而第 8 步照样退出 1——语义没错，但读日志的人会把它当成"部署回退了"。想先装服务、稍后补配置，就显式写 `DEPLOY_ALLOW_MISSING_CONFIG=yes`：第 0-7 步照跑，第 8 步仍然会红，红的是配置。
+**第 0 步之前的配置预检。** 脚本会先看群聊、公开地址和审批回调签名密钥（进程环境优先，其次 `.env.local`，解析规则和 daemon 用的 `loadLocalEnv` 一致）。缺任何一个就以退出码 3 停下，**一步都不跑**。判空和 doctor 一样是 `trim()` 之后再看长度：只含空格也算没配；环境里显式导出的空值会覆盖文件。想先装服务、稍后再补配置，就显式写 `DEPLOY_ALLOW_MISSING_CONFIG=yes`：第 0-7 步照跑，第 8 步仍然会红，红的是配置。
 
 **为什么必须是脚本而不是粘贴命令块。** 2026-07-29 之前这一节就是一段可以整体复制的命令序列——没有 `&&`、没有 `set -e`、没有任何守卫（这一点看那段文本本身就能确认）。第 5 轮实测到的后果：让第 0 步的 `git pull --ff-only` 因为一个改动过的 README 中止，第 1 到第 8 步照样全部跑完，跑的全是**旧 commit 的代码**，最后第 8 步还给了绿灯。同一个形状对每一步都成立：第 3 步退出 1 拦不住第 4 步去动它刚刚有意保留的退路。粘进交互式 shell 的命令块没法 fail-fast（`set -e` 会把操作者的 ssh 会话一起杀掉），所以 runbook 变成了这个脚本。
 
@@ -242,7 +246,7 @@ pnpm openclaw:runtime:doctor
 - **回环探针连不上一个 launchd 正持有的标签**（platform-app / broker-executor / rsshub 的 `unreachable` 从 warn 升为 error；标签根本没装的开发机仍然只是 warn）。
 - 标签装在错误的域、周期任务上次运行失败、备份/模拟盘产物过期、人设文件缺失（第 3、4 轮就有的检查项，未变）。
 
-这一步对交易库是只读的（3d19dfc 之后）：读库检查项走 `new DatabaseSync(path, { readOnly: true })`，既不会 `migrate()`，也不会把一个不存在的库凭空建出来再对着空库报健康。2026-07-28 实测：对着真实 `runtime/trading.sqlite` 跑完整条命令，文件 sha256 不变；唯一残留副作用是 WAL 读取本身会生成 `-shm`/`-wal` 边车文件。⚠ 所以 migration 不发生在这一步：真正把交易库升到当前 `SCHEMA_VERSION 21` 的是第 3 步起来的 daemon（broker-executor / platform-app / cron-runner 启动时都调 `openTradingDatabase`，该函数结尾必定跑 `migrate()`）。
+这一步对交易库是只读的（3d19dfc 之后）：读库检查项走 `new DatabaseSync(path, { readOnly: true })`，既不会 `migrate()`，也不会把一个不存在的库凭空建出来再对着空库报健康。2026-07-28 实测：对着真实 `runtime/trading.sqlite` 跑完整条命令，文件 sha256 不变；唯一残留副作用是 WAL 读取本身会生成 `-shm`/`-wal` 边车文件。⚠ 所以 migration 不发生在这一步：真正把交易库升到当前 `SCHEMA_VERSION 22` 的是第 3 步起来的 daemon（broker-executor / platform-app / cron-runner 启动时都调 `openTradingDatabase`，该函数结尾必定跑 `migrate()`）。
 
 哪些要 sudo、装给谁：
 
@@ -316,13 +320,13 @@ platform-app 只监听 `127.0.0.1:4314`，不开任何公网端口。外网访�
 | 命令行 | `/opt/homebrew/bin/cloudflared --config /etc/cloudflared/config.yml tunnel run` |
 | 状态 | `launchctl print system/com.cloudflare.cloudflared` → `state = running` |
 | 凭据 | `/etc/cloudflared/<tunnel-uuid>.json`，`root:wheel` 0600（named tunnel，不是 token 模式） |
-| 实测可达 | `https://reports.qingverse.com/health` → HTTP/2 200，走 Cloudflare anycast（104.21.27.3 / 172.67.139.197），响应带 `cf-cache-status` |
+| 历史实测 | 2026-07-28：`https://reports.qingverse.com/health` → HTTP/2 200；当前状态以 doctor 的实时读回为准 |
 
 这个 daemon 由 `cloudflared service install` 安装，**不归本仓库**，所以在 `install-launchd-ownership.txt` 里记为 `external`——列出来是为了让「谁拥有哪个标签」的清单真的覆盖公网入口，而不是让任何安装脚本去动它。改隧道请改 `/etc/cloudflared/config.yml` 再 `sudo launchctl kickstart -k system/com.cloudflare.cloudflared`。
 
 **仓库里那条 `pnpm tunnel:install` 是另一套路径**：它装的是用户级 LaunchAgent `com.alphaloop.cloudflared-tunnel`，走 token 模式（`cloudflared tunnel run --token …`，ingress 配在 Zero Trust 后台而不是磁盘上）。两个标签不同名，launchd 会让它们**同时**跑——在已有系统 daemon 的机器上跑它，等于在活着的公网入口旁边再拉起第二个 connector。因此该脚本检测到 `/Library/LaunchDaemons/com.cloudflare.cloudflared.plist` 存在时直接拒绝安装（`--force` 可强制；`--dry-run` 的 JSON 里 `systemDaemonPresent` / `wouldRefuse` 会先告诉你结论）。**mini 属于这种情况，不要在 mini 上跑 `pnpm tunnel:install`。** 它是给还没有任何 connector 的新机器用的。
 
-doctor 目前不探测这两个标签中的任何一个（ownership 清单里 `external` 行不参与 `launchd-jobs.*` 检查）。隧道是否健在只能手工确认：`curl -sS -o /dev/null -w '%{http_code}\n' https://reports.qingverse.com/health`。
+doctor 不把 external 标签交给仓库的安装器，但会独立检查系统域 `com.cloudflare.cloudflared` 的运行状态，并真实请求 `PLATFORM_PUBLIC_BASE_URL/health`，要求 HTTP 200 与 `{ok:true,service:"platform-app"}`。手工复核仍可用：`curl -sS https://reports.qingverse.com/health`。
 
 ## 平台成员管理（platform-app）
 

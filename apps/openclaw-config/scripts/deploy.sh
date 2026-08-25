@@ -219,6 +219,10 @@ for required in FEISHU_GROUP_CHAT_ID PLATFORM_PUBLIC_BASE_URL; do
 "
   fi
 done
+if ! configured FEISHU_CARD_ENCRYPT_KEY && ! configured FEISHU_ENCRYPT_KEY; then
+  MISSING_CONFIG="${MISSING_CONFIG}FEISHU_CARD_ENCRYPT_KEY (or FEISHU_ENCRYPT_KEY)
+"
+fi
 
 if [ -n "${MISSING_CONFIG}" ]; then
   {
@@ -233,6 +237,8 @@ if [ -n "${MISSING_CONFIG}" ]; then
     echo "    公共报告会被投递层直接拒发（sent:false），群里一张卡都收不到。"
     echo "  · PLATFORM_PUBLIC_BASE_URL —— 报告卡上「查看完整报告」按钮的落地地址。没有它，"
     echo "    卡片发出去也点不进任何页面（mini 上填 cloudflared 那条对外地址）。"
+    echo "  · FEISHU_CARD_ENCRYPT_KEY（或 FEISHU_ENCRYPT_KEY）—— 飞书审批回调签名密钥。"
+    echo "    没有它，批准/减半/拒绝按钮都会 fail-closed，绝不会派发到 broker-executor。"
     echo ""
     echo "补进 ${ENV_FILE} 之后重跑本脚本即可。"
     echo "确实想先把服务装上、稍后再补配置，就显式写出来："
