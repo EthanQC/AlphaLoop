@@ -66,7 +66,7 @@
         "403": "thesis exists but is owned by another member",
         "404": "no thesis with that id"
       },
-      "notes": "system -> public. Idempotent if already public. Reversible since 2026-07-30: thesis.demote takes it back to system (2026-07-12 requirements §2.1 - 「一键升档（①→②→③）；降档时已生成的历史内容不回收（如实告知）」)."
+      "notes": "system -> public. Idempotent if already public. thesis.demote takes it back to system; previously generated history remains preserved and is not rewritten."
     },
     {
       "name": "thesis.demote",
