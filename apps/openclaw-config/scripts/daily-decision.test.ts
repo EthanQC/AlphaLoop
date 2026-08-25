@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { migrate, NewsDecisionEvaluationRepository } from "../../../packages/shared-types/src/index.js";
-import { runDailyDecision } from "./daily-decision.mjs";
+import { parseScheduledReportRefreshOutput, runDailyDecision } from "./daily-decision.mjs";
 
 function dbWithMember(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
@@ -15,6 +15,22 @@ function dbWithMember(): DatabaseSync {
 }
 
 describe("scheduled daily decision", () => {
+  it("reads the real source-health envelope from a noisy scheduled-report subprocess", () => {
+    expect(parseScheduledReportRefreshOutput([
+      "collector diagnostic",
+      JSON.stringify({
+        prepared: true,
+        path: "/repo/reports/daily/2026-08-25.md",
+        sourceHealth: { finnhub: "failed", "rsshub-cls": "ok" },
+        degradedReasons: ["Finnhub 读取失败"]
+      })
+    ].join("\n"))).toEqual({
+      sourceHealth: { finnhub: "failed", "rsshub-cls": "ok" },
+      degradedReasons: ["Finnhub 读取失败"]
+    });
+    expect(() => parseScheduledReportRefreshOutput("/repo/reports/daily/2026-08-25.md\n")).toThrow(/源级健康/u);
+  });
+
   it("skips the non-due candidate slot without refreshing data", async () => {
     const db = dbWithMember();
     let refreshCalls = 0;

@@ -203,6 +203,30 @@ export async function runDailyDecision(options) {
   return { ok: !deliveryFailed, marketDate, owners };
 }
 
+export function parseScheduledReportRefreshOutput(stdout) {
+  const lines = String(stdout ?? "").split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    try {
+      const parsed = JSON.parse(lines[index]);
+      if (
+        parsed?.prepared === true
+        && parsed.sourceHealth
+        && typeof parsed.sourceHealth === "object"
+        && !Array.isArray(parsed.sourceHealth)
+        && Array.isArray(parsed.degradedReasons)
+      ) {
+        return {
+          sourceHealth: parsed.sourceHealth,
+          degradedReasons: parsed.degradedReasons.map(String)
+        };
+      }
+    } catch {
+      // A report collector may write diagnostics before the final envelope.
+    }
+  }
+  throw new Error("日报事实刷新没有返回源级健康证据，拒绝生成可能伪装成安静日的决策简报。");
+}
+
 function refreshFactsWithScheduledReport(repoRoot, marketDate) {
   const script = resolve(repoRoot, "apps/openclaw-config/scripts/scheduled-report.mjs");
   const result = spawnSync(process.execPath, [script, "daily", "prepare", marketDate], {
@@ -215,7 +239,7 @@ function refreshFactsWithScheduledReport(repoRoot, marketDate) {
     const detail = String(result.stderr || result.stdout || `exit ${result.status}`).trim().slice(-1200);
     throw new Error(`日报事实刷新失败：${detail}`);
   }
-  return { sourceHealth: { scheduledReport: "ok" } };
+  return parseScheduledReportRefreshOutput(result.stdout);
 }
 
 const isMainModule = process.argv[1]

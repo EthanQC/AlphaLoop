@@ -11,7 +11,7 @@ function stableId(prefix, ...parts) {
 function sourceHealthIsTotalOutage(sourceHealth) {
   const values = Object.values(sourceHealth ?? {}).map((value) => String(value).toLowerCase());
   if (values.length === 0) {
-    return false;
+    return true;
   }
   return !values.some((value) => value === "ok" || value === "healthy" || value === "available");
 }

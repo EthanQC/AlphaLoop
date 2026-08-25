@@ -1588,6 +1588,29 @@ describe("news.chinese_ratio: a sub-floor ratio discloses, an unexplained one bl
   });
 });
 
+describe("daily decision refresh evidence", () => {
+  it("preserves source health and every material degradation for the downstream decision brief", () => {
+    expect(scheduledReport.buildDecisionRefreshSummary({
+      newsSourceHealth: { finnhub: "failed", "rsshub-cls": "ok" },
+      newsWarnings: ["Finnhub 读取失败"],
+      longbridgeWarnings: ["官方模拟盘读取降级"],
+      macroWarnings: ["宏观日历读取失败"],
+      earningsCalendar: { warnings: ["财报日历读取失败"], skippedReason: null },
+      newsSearchDegraded: true,
+      newsSearchReason: "L2 gateway unavailable"
+    })).toEqual({
+      sourceHealth: { finnhub: "failed", "rsshub-cls": "ok" },
+      degradedReasons: [
+        "Finnhub 读取失败",
+        "官方模拟盘读取降级",
+        "宏观日历读取失败",
+        "财报日历读取失败",
+        "L2 新闻搜索降级：L2 gateway unavailable"
+      ]
+    });
+  });
+});
+
 describe("REPORT_NEWS_SYMBOL_LIMIT: the default cap covers the §0.4 pool", () => {
   it("defaults to 40 - two members' 20-symbol watchlists, not 8", async () => {
     // Read from the module's own resolution path rather than re-declaring the

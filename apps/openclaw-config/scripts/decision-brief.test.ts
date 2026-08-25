@@ -89,6 +89,10 @@ describe("daily decision brief", () => {
       ...baseInput,
       sourceHealth: { finnhub: "failed", rsshub: "failed", longbridge: "failed" }
     })).toThrow(/所有基础事实源均不可用/u);
+    expect(() => buildDecisionBrief({
+      ...baseInput,
+      sourceHealth: {}
+    })).toThrow(/所有基础事实源均不可用/u);
   });
 
   it("persists the built brief through the shared atomic repository", () => {

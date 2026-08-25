@@ -113,6 +113,31 @@ const DEFAULT_NEWS_SYMBOL_LIMIT = 40;
 // contains the pool's next reporting date.
 const EARNINGS_LOOKAHEAD_DAYS = 30;
 
+/** Preserve the source evidence needed by the downstream decision brief.
+ * A generated Markdown report is not proof that its news inputs worked: the
+ * report pipeline intentionally degrades through individual source failures.
+ * The brief must receive that exact state so it can refuse to label a total
+ * outage as a quiet day. */
+export function buildDecisionRefreshSummary(data = {}) {
+  const earnings = data.earningsCalendar ?? {};
+  const degradedReasons = [
+    ...(Array.isArray(data.newsWarnings) ? data.newsWarnings : []),
+    ...(Array.isArray(data.longbridgeWarnings) ? data.longbridgeWarnings : []),
+    ...(Array.isArray(data.macroWarnings) ? data.macroWarnings : []),
+    ...(earnings.skippedReason ? [earnings.skippedReason] : []),
+    ...(Array.isArray(earnings.warnings) ? earnings.warnings : []),
+    ...(data.newsSearchDegraded
+      ? [`L2 新闻搜索降级：${String(data.newsSearchReason ?? "原因未知")}`]
+      : [])
+  ].map(String).filter((value) => value.trim().length > 0);
+  const sourceHealth = data.newsSourceHealth
+    && typeof data.newsSourceHealth === "object"
+    && !Array.isArray(data.newsSourceHealth)
+    ? data.newsSourceHealth
+    : {};
+  return { sourceHealth, degradedReasons };
+}
+
 const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 loadLocalEnv(repoRoot);
 const runtimeDir = join(repoRoot, "runtime");
@@ -244,7 +269,8 @@ async function prepareReport(reportKind, info) {
     markdown: report,
     // Handed back (not just written to the state file) so the delivery
     // orchestration can address each member's own page without re-reading it.
-    personalPages
+    personalPages,
+    ...buildDecisionRefreshSummary(marketData)
   };
 }
 
@@ -3117,7 +3143,12 @@ if (isMainModule) {
 
   if (action === "prepare") {
     const report = await prepareReport(kind, windowInfo);
-    console.log(report.path);
+    console.log(JSON.stringify({
+      prepared: true,
+      path: report.path,
+      sourceHealth: report.sourceHealth,
+      degradedReasons: report.degradedReasons
+    }));
   } else if (action === "deliver") {
     await deliverReport(kind, windowInfo, false);
   } else {
