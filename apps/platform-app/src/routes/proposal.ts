@@ -52,13 +52,12 @@ export interface ProposalRouteDeps {
 // (packages/shared-types database.ts) - covers all 7 values the schema
 // actually allows; the archived req doc's "五态" (待审批/已批准·已成交/已拒绝/
 // 已过期/熔断暂停) describes the user-facing GROUPING, not a literal 5-value
-// enum, so 'approved'/'approved_half'/'executed' all read as visually
-// "approved" (ok/green) while still keeping their own distinct label text.
+// enum. `executed` is execution-service completion, not broker fill proof.
 const STATUS_LABELS: Record<string, { label: string; pillClass: string; style?: string }> = {
   pending: { label: "待审批", pillClass: "pill warn" },
   approved: { label: "已批准", pillClass: "pill ok" },
   approved_half: { label: "部分批准", pillClass: "pill ok" },
-  executed: { label: "已批准·已成交", pillClass: "pill ok" },
+  executed: { label: "已提交券商 / 已执行", pillClass: "pill ok" },
   rejected: { label: "已拒绝", pillClass: "pill", style: "background:var(--card2);color:var(--sub)" },
   expired: { label: "已过期", pillClass: "pill", style: "background:var(--card2);color:var(--sub)" },
   failed: { label: "熔断暂停", pillClass: "pill", style: "background:var(--down);color:#fff" }
@@ -185,8 +184,21 @@ function renderNotFoundPage(member: Member, nonce: string, now: Date): string {
 // Rendering
 // ---------------------------------------------------------------------------
 
-function renderStatusBar(status: string): Html {
-  const entry = STATUS_LABELS[status] ?? { label: status, pillClass: "pill warn" };
+function resolveDisplayStatus(status: string, lifecycle: OfficialPaperOrderLifecycle | null): { label: string; pillClass: string; style?: string } {
+  if (!lifecycle) return STATUS_LABELS[status] ?? { label: status, pillClass: "pill warn" };
+  const broker = lifecycle.brokerStatus.toLowerCase();
+  const stage = lifecycle.lifecycleStage.toLowerCase();
+  if (stage === "filled" || broker === "filled") return { label: "已成交", pillClass: "pill ok" };
+  if (broker.includes("partial")) return { label: "部分成交", pillClass: "pill warn" };
+  if (stage === "cancelled" || broker === "cancelled" || broker === "canceled") return { label: "已撤销", pillClass: "pill" };
+  if (stage === "expired" || broker === "expired") return { label: "已过期", pillClass: "pill" };
+  if (stage === "rejected" || broker === "rejected") return { label: "已拒绝", pillClass: "pill" };
+  if (stage === "failed") return { label: "执行失败", pillClass: "pill warn" };
+  return STATUS_LABELS[status] ?? { label: status, pillClass: "pill warn" };
+}
+
+function renderStatusBar(status: string, lifecycle: OfficialPaperOrderLifecycle | null): Html {
+  const entry = resolveDisplayStatus(status, lifecycle);
   return html`<section class="card w2 dt-w4">
     <h2>状态</h2>
     <span class="${entry.pillClass}" style="${entry.style ?? ""}">${entry.label}</span>
@@ -277,17 +289,18 @@ function renderApprovalTimelineCard(proposal: ProposalDetailRow, lifecycle: Offi
   // A proposal that never reached the executor (rejected/expired/still
   // pending) has no such row - `lifecycle` is null and neither event renders.
   if (lifecycle) {
+    const display = resolveDisplayStatus(proposal.status, lifecycle).label;
     entries.push(
-      html`<div class="alert"><time class="mono" title="${lifecycle.submittedAt}">${formatBeijingDateTime(lifecycle.submittedAt)}</time><span>已提交至券商（${lifecycle.lifecycleStage}）</span></div>`
+      html`<div class="alert"><time class="mono" title="${lifecycle.submittedAt}">${formatBeijingDateTime(lifecycle.submittedAt)}</time><span>已提交至券商</span></div>`
     );
     if (lifecycle.lastObservedAt !== lifecycle.submittedAt) {
       entries.push(
-        html`<div class="alert"><time class="mono" title="${lifecycle.lastObservedAt}">${formatBeijingDateTime(lifecycle.lastObservedAt)}</time><span>最新状态：${lifecycle.brokerStatus}（${lifecycle.lifecycleStage}）</span></div>`
+        html`<div class="alert"><time class="mono" title="${lifecycle.lastObservedAt}">${formatBeijingDateTime(lifecycle.lastObservedAt)}</time><span>最新状态：${display} · 券商 ${lifecycle.brokerStatus}（${lifecycle.lifecycleStage}）</span></div>`
       );
     }
   }
   if (proposal.consumedAt) {
-    entries.push(html`<div class="alert"><time class="mono" title="${proposal.consumedAt}">${formatBeijingDateTime(proposal.consumedAt)}</time><span>执行完成</span></div>`);
+    entries.push(html`<div class="alert"><time class="mono" title="${proposal.consumedAt}">${formatBeijingDateTime(proposal.consumedAt)}</time><span>审批指令已消费</span></div>`);
   }
   return html`<section class="card w2 dt-w4">
     <h2>审批与执行时间线</h2>
@@ -329,7 +342,7 @@ function renderProposalPage(
     deriveLifecycleTicketId(proposal.id)
   );
 
-  const bodyHtml = html`<div class="bento">${renderStatusBar(proposal.status)}</div>
+  const bodyHtml = html`<div class="bento">${renderStatusBar(proposal.status, lifecycle)}</div>
     <div class="bento" style="margin-top:10px">${renderOriginalTextCard(proposal)}</div>
     <div class="bento" style="margin-top:10px">${renderDisciplineReportCard(proposal)}${renderEvidenceCard(proposal)}</div>
     <div class="bento" style="margin-top:10px">${renderApprovalTimelineCard(proposal, lifecycle)}</div>

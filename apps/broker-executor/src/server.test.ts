@@ -1217,6 +1217,112 @@ describe("createBrokerExecutorServer", () => {
       expect(ownerResponse.status).toBe(200);
     });
 
+    it("aggregates open orders across members mapped to the same broker account", async () => {
+      seedSnapshot(db, {
+        ownerId: "mem_owner",
+        netAssets: 100_000,
+        marketValue: 0,
+        reason: "hourly_poll_per_member"
+      });
+      const lifecycle = new OfficialPaperOrderLifecycleRepository(db);
+      lifecycle.insertSubmitting({
+        ticketId: "ticket_other_open",
+        ownerId: "mem_other",
+        symbol: "MSFT.US",
+        assetClass: "stock",
+        side: "buy",
+        quantity: 70,
+        limitPrice: 100,
+        submittedAt: new Date().toISOString()
+      });
+      let execCalls = 0;
+      await startServer({
+        execFn: () => {
+          execCalls += 1;
+          return JSON.stringify({ order_id: "must_not_submit", status: "New" });
+        },
+        executionContextResolver: (ownerId) => ({
+          mode: "member",
+          accountKey: "longbridge:account:shared-paper",
+          env: {
+            ...process.env,
+            LONGBRIDGE_ACCESS_TOKEN: `token-${ownerId}`,
+            LONGBRIDGE_ACCOUNT_MODE: "paper",
+            LONGBRIDGE_OFFICIAL_PAPER_ENABLED: "true",
+            ALLOW_LIVE_EXECUTION: "false"
+          }
+        })
+      });
+      const proposal = createApprovedProposal(db, {
+        ownerId: "mem_owner",
+        symbol: "AAPL.US",
+        quantity: 40,
+        limitPrice: 100
+      });
+
+      const response = await fetch(`${baseUrl(server)}/v1/tickets`, {
+        method: "POST",
+        headers: AUTH_HEADERS,
+        body: JSON.stringify({ proposalId: proposal.id })
+      });
+
+      expect(response.status).toBe(400);
+      expect(((await response.json()) as { reasons: string[] }).reasons.join(" ")).toMatch(/预算.*超过上限/u);
+      expect(execCalls).toBe(0);
+    });
+
+    it("enforces the account-wide weekly-loss breaker from broker snapshots", async () => {
+      const currentSnapshotAt = new Date().toISOString();
+      seedSnapshot(db, {
+        ownerId: "mem_other",
+        netAssets: 100_000,
+        marketValue: 0,
+        fetchedAt: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString(),
+        reason: "hourly_poll_per_member"
+      });
+      seedSnapshot(db, {
+        ownerId: "mem_owner",
+        netAssets: 96_000,
+        marketValue: 0,
+        fetchedAt: currentSnapshotAt,
+        reason: "hourly_poll_per_member"
+      });
+      let execCalls = 0;
+      await startServer({
+        execFn: () => {
+          execCalls += 1;
+          return JSON.stringify({ order_id: "must_not_submit", status: "New" });
+        },
+        executionContextResolver: (ownerId) => ({
+          mode: "member",
+          accountKey: "longbridge:account:shared-weekly-loss",
+          env: {
+            ...process.env,
+            LONGBRIDGE_ACCESS_TOKEN: `token-${ownerId}`,
+            LONGBRIDGE_ACCOUNT_MODE: "paper",
+            LONGBRIDGE_OFFICIAL_PAPER_ENABLED: "true",
+            ALLOW_LIVE_EXECUTION: "false"
+          }
+        })
+      });
+      const proposal = createApprovedProposal(db, {
+        ownerId: "mem_owner",
+        symbol: "AAPL.US",
+        quantity: 1,
+        limitPrice: 100
+      });
+
+      const response = await fetch(`${baseUrl(server)}/v1/tickets`, {
+        method: "POST",
+        headers: AUTH_HEADERS,
+        body: JSON.stringify({ proposalId: proposal.id })
+      });
+
+      expect(response.status).toBe(400);
+      expect(((await response.json()) as { reasons: string[] }).reasons.join(" ")).toMatch(/本周回撤.*3%/u);
+      expect(execCalls).toBe(0);
+    });
+
     it("blocks each same-owner 6% naked short before filled short exposure can disappear", async () => {
       seedSnapshot(db, { ownerId: "mem_owner", netAssets: 100_000, marketValue: 0 });
       let orderCounter = 0;

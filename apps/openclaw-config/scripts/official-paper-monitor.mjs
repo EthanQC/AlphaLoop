@@ -661,18 +661,21 @@ export function saveSnapshot(db, snapshot, reason, explicitOwnerId) {
 // call) drive an explicit note appended to the summary whenever any position
 // was priced by fallback (cost/zero) rather than a live quote.
 export function buildStrategyReflection(snapshot) {
-  const primary = snapshot.primaryAsset ?? {};
+  const asset = summarizeAsset(snapshot);
   // 2026-07-28 (spec drift R3/N4, same class as summarizeAsset): this used to
   // be `?? 0`, which turned "the snapshot carried no asset account" into a real
   // zero net-asset account - and then divided by it. computeExposure already
   // has an honest null path (exposureRatio null, detail says so); it just was
   // never reachable from here.
-  const netAssets = readAssetFigure(primary.net_assets, primary.netAssets);
-  const marketValue = estimateMarketValue(snapshot);
-  const exposure = computeExposure({ netAssets, marketValue, positions: snapshot.positions });
-  const exposurePercent = exposure.exposureRatio === null ? null : exposure.exposureRatio * 100;
-  const budgetPercent = exposure.budgetRatio * 100;
-  const remainingBudget = netAssets === null
+  const netAssets = asset.netAssets;
+  const marketValue = asset.marketValue;
+  const sameCurrency = asset.accountCurrency !== null
+    && asset.marketCurrency !== null
+    && asset.accountCurrency === asset.marketCurrency;
+  const exposure = sameCurrency ? computeExposure({ netAssets, marketValue, positions: snapshot.positions }) : null;
+  const exposurePercent = exposure?.exposureRatio === null || exposure === null ? null : exposure.exposureRatio * 100;
+  const budgetPercent = (exposure?.budgetRatio ?? 0.1) * 100;
+  const remainingBudget = netAssets === null || !sameCurrency
     ? null
     : Math.max(0, netAssets * budgetPercent / 100 - marketValue);
   const degraded = Boolean(snapshot.degraded);
@@ -680,9 +683,14 @@ export function buildStrategyReflection(snapshot) {
   const degradedNote = degraded
     ? `（含 ${degradedCount} 笔持仓因行情读取失败按成本/0 估值，敞口与市值为估计值，非真实值）`
     : "";
+  const unavailableReason = netAssets === null
+    ? "本次快照没有返回账户资金数据（净资产未知）"
+    : !sameCurrency
+      ? `账户与持仓币种无法在同一口径核算（${asset.accountCurrency ?? "未知"} / ${asset.marketCurrency ?? "未知"}）`
+      : "暴露数据不足";
   const summary = exposurePercent === null || remainingBudget === null
-    ? `本次快照没有返回账户资金数据（净资产未知），无法计算暴露比例与剩余预算${degradedNote}；持仓估值 ${formatMoney(marketValue)}。`
-    : `官方模拟盘当前暴露 ${exposurePercent.toFixed(2)}%${degradedNote}，剩余 OpenClaw 自由发挥预算约 ${remainingBudget.toFixed(2)} USD。`;
+    ? `${unavailableReason}，无法计算暴露比例与剩余预算${degradedNote}；持仓估值 ${formatMoney(marketValue, asset.marketCurrency)}。`
+    : `官方模拟盘当前暴露 ${exposurePercent.toFixed(2)}%${degradedNote}，剩余 OpenClaw 自由发挥预算约 ${formatMoney(remainingBudget, asset.accountCurrency)}。`;
   return {
     summary,
     exposurePercent,
@@ -693,9 +701,9 @@ export function buildStrategyReflection(snapshot) {
     // Unknown net assets cannot clear a budget check, so the action is the
     // conservative one - never the "allowed" branch computeExposure returns by
     // default when it has nothing to compare.
-    action: netAssets === null
-      ? "暂停新增，先修复账户资金数据读取"
-      : (exposure.overBudget ? "停止新增并等待降仓" : "允许继续观察，新增前仍需通过 broker-executor 预算检查")
+    action: netAssets === null || !sameCurrency
+      ? "暂停新增，先修复账户资金或币种口径"
+      : (exposure?.overBudget ? "停止新增并等待降仓" : "允许继续观察，新增前仍需通过 broker-executor 预算检查")
   };
 }
 
@@ -776,7 +784,7 @@ export function buildPnlDeliveryPayload({ current, previousDay, previousWeek, ma
       // (spec drift R3): 「净资产 0.00 USD」 on a missing fetch reads as a
       // wiped-out account.
       headline: [
-        `净资产 ${formatMoney(currentAsset.netAssets)}，现金 ${formatMoney(currentAsset.totalCash)}，持仓估值 ${formatMoney(currentAsset.marketValue)}`,
+        `净资产 ${formatMoney(currentAsset.netAssets, currentAsset.accountCurrency)}，现金 ${formatMoney(currentAsset.totalCash, currentAsset.accountCurrency)}，持仓估值 ${formatMoney(currentAsset.marketValue, currentAsset.marketCurrency)}`,
         missingFigures ? `（${missingFigures}：本次快照未返回账户资金数据，不是 0）` : ""
       ].join(""),
       bullets
@@ -809,7 +817,7 @@ function renderComparisonBullet(comparison, currentAsset, baseSnapshot) {
   const base = summarizeAsset(baseSnapshot);
   // Names the baseline snapshot itself, so "跟前一日" is a claim the reader can
   // check rather than a label over unlabelled arithmetic.
-  return `跟${comparison.label}（基准快照 ${formatShanghaiTime(baseSnapshot.fetchedAt)}）：净资产 ${formatFigureDelta(currentAsset.netAssets, base.netAssets)}，现金 ${formatFigureDelta(currentAsset.totalCash, base.totalCash)}`;
+  return `跟${comparison.label}（基准快照 ${formatShanghaiTime(baseSnapshot.fetchedAt)}）：净资产 ${formatFigureDelta(currentAsset.netAssets, base.netAssets, currentAsset.accountCurrency, base.accountCurrency)}，现金 ${formatFigureDelta(currentAsset.totalCash, base.totalCash, currentAsset.accountCurrency, base.accountCurrency)}`;
 }
 
 function renderPositionsBullet(snapshot, degradedCount) {
@@ -886,9 +894,9 @@ export function renderPnlReport(current, previousDay, previousWeek) {
     "| --- | ---: | ---: | ---: | ---: | ---: |",
     renderTableRow([
       "当前",
-      formatMoney(currentAsset.netAssets),
-      formatMoney(currentAsset.totalCash),
-      formatMoney(currentAsset.marketValue),
+      formatMoney(currentAsset.netAssets, currentAsset.accountCurrency),
+      formatMoney(currentAsset.totalCash, currentAsset.accountCurrency),
+      formatMoney(currentAsset.marketValue, currentAsset.marketCurrency),
       "—（本行即当前快照）",
       "—（本行即当前快照）"
     ]),
@@ -921,11 +929,11 @@ function renderComparisonRow(comparison, currentAsset, baseSnapshot) {
   const base = summarizeAsset(baseSnapshot);
   return renderTableRow([
     `${comparison.label}（${formatShanghaiTime(baseSnapshot.fetchedAt)}）`,
-    formatMoney(base.netAssets),
-    formatMoney(base.totalCash),
-    formatMoney(base.marketValue),
-    formatFigureDelta(currentAsset.netAssets, base.netAssets),
-    formatFigureDelta(currentAsset.totalCash, base.totalCash)
+    formatMoney(base.netAssets, base.accountCurrency),
+    formatMoney(base.totalCash, base.accountCurrency),
+    formatMoney(base.marketValue, base.marketCurrency),
+    formatFigureDelta(currentAsset.netAssets, base.netAssets, currentAsset.accountCurrency, base.accountCurrency),
+    formatFigureDelta(currentAsset.totalCash, base.totalCash, currentAsset.accountCurrency, base.accountCurrency)
   ]);
 }
 
@@ -943,7 +951,8 @@ function renderPositionLines(snapshot) {
     const degradedNote = position.priceSource && position.priceSource !== "live"
       ? `（估值降级：行情读取失败，按${position.priceSource === "cost" ? "成本价" : "0"}代替，非真实市价）`
       : "";
-    return `- ${position.symbol}：数量 ${position.quantity}，成本 ${formatMoney(position.costPrice)}，最新价 ${formatMoney(last)}${degradedNote}。`;
+    const currency = readCurrency(position.currency);
+    return `- ${position.symbol}：数量 ${position.quantity}，成本 ${formatMoney(position.costPrice, currency)}，最新价 ${formatMoney(last, currency)}${degradedNote}。`;
   });
 }
 
@@ -962,11 +971,27 @@ function renderPositionLines(snapshot) {
  */
 function summarizeAsset(snapshot) {
   const primary = snapshot.primaryAsset ?? {};
+  const accountCurrency = readCurrency(primary.currency);
+  const heldPositions = (snapshot.positions ?? []).filter((position) => Number(position?.quantity) !== 0);
+  const positionCurrencies = new Set(heldPositions.map((position) => readCurrency(position?.currency)));
+  const marketCurrency = heldPositions.length === 0
+    ? accountCurrency
+    : positionCurrencies.size === 1
+      ? [...positionCurrencies][0] ?? null
+      : null;
   return {
     netAssets: readAssetFigure(primary.net_assets, primary.netAssets),
     totalCash: readAssetFigure(primary.total_cash, primary.totalCash),
-    marketValue: estimateMarketValue(snapshot)
+    marketValue: estimateMarketValue(snapshot),
+    accountCurrency,
+    marketCurrency
   };
+}
+
+function readCurrency(value) {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toUpperCase();
+  return normalized.length > 0 ? normalized : null;
 }
 
 /**
@@ -1051,29 +1076,35 @@ export function findComparisonSnapshot(db, fetchedAt, mode, ownerId) {
 // converting - otherwise every "we have no figure" sentinel prints as a
 // confident 0.00 USD, which is the whole defect summarizeAsset just stopped
 // producing.
-function formatMoney(value) {
+function formatMoney(value, currency) {
   if (value === null || value === undefined) {
     return "暂无";
   }
   const number = Number(value);
-  return Number.isFinite(number) ? `${number.toFixed(2)} USD` : "暂无";
+  return Number.isFinite(number) ? `${number.toFixed(2)} ${currency ?? "币种未知"}` : "暂无";
 }
 
-function formatDelta(value) {
+function formatDelta(value, currency) {
   if (value === null || value === undefined) {
     return "暂无";
   }
   const number = Number(value);
-  return Number.isFinite(number) ? `${number >= 0 ? "+" : ""}${number.toFixed(2)} USD` : "暂无";
+  return Number.isFinite(number) ? `${number >= 0 ? "+" : ""}${number.toFixed(2)} ${currency ?? "币种未知"}` : "暂无";
 }
 
 /** A change between two figures, or a statement of why there is none. A
  * subtraction involving a missing operand is not a 0 change. */
-function formatFigureDelta(current, base) {
+function formatFigureDelta(current, base, currentCurrency, baseCurrency) {
   if (current === null || base === null) {
     return "无法计算（缺少账户资金数据）";
   }
-  return formatDelta(current - base);
+  if (currentCurrency === null || baseCurrency === null) {
+    return "无法计算（币种未知）";
+  }
+  if (currentCurrency !== baseCurrency) {
+    return `无法计算（币种不一致：${currentCurrency} / ${baseCurrency}）`;
+  }
+  return formatDelta(current - base, currentCurrency);
 }
 
 function formatShanghaiTime(value) {

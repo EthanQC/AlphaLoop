@@ -68,29 +68,32 @@ describe("owner-scoped control services", () => {
     const service = new StrategyService(db);
 
     const rule = service.createRule("member_a", { ruleText: "单票不超过 5%", enforcement: "hard" });
-    expect(service.setRuleEnabled("member_a", rule.id, false).enabled).toBe(false);
-    expect(service.setRuleEnabled("member_a", rule.id, true).enabled).toBe(true);
+    const ruleId = String(rule.id);
+    expect(service.setRuleEnabled("member_a", ruleId, false).enabled).toBe(false);
+    expect(service.setRuleEnabled("member_a", ruleId, true).enabled).toBe(true);
 
     const card = service.createCard("member_a", { name: "财报后确认", scene: "财报" });
     const thesis = service.createThesis("member_a", { symbol: "NVDA", direction: "bull" });
+    const cardId = String(card.id);
+    const thesisId = String(thesis.id);
     expect(card.visibility).toBe("system");
     expect(thesis.visibility).toBe("system");
-    service.appendThesisJudgment("member_a", thesis.id, { note: "第一次判断", source: "manual" });
-    service.appendThesisJudgment("member_a", thesis.id, { note: "修正判断", source: "correction" });
-    expect(db.prepare("SELECT note FROM thesis_history WHERE thesis_id=? ORDER BY rowid").all(thesis.id)).toEqual([
+    service.appendThesisJudgment("member_a", thesisId, { note: "第一次判断", source: "manual" });
+    service.appendThesisJudgment("member_a", thesisId, { note: "修正判断", source: "correction" });
+    expect(db.prepare("SELECT note FROM thesis_history WHERE thesis_id=? ORDER BY rowid").all(thesisId)).toEqual([
       { note: "第一次判断" },
       { note: "修正判断" }
     ]);
-    expect(() => service.setCardVisibility("member_b", card.id, "public")).toThrow(/无权/u);
+    expect(() => service.setCardVisibility("member_b", cardId, "public")).toThrow(/无权/u);
 
-    const replacement = service.supersedeThesis("member_a", thesis.id, {
+    const replacement = service.supersedeThesis("member_a", thesisId, {
       direction: "neutral",
       targetLow: 180,
       targetHigh: 210
     });
-    expect(replacement).toEqual(expect.objectContaining({ ownerId: "member_a", symbol: "NVDA.US", supersedesId: thesis.id }));
-    expect(db.prepare(`SELECT status FROM theses WHERE id=?`).get(thesis.id)).toEqual({ status: "superseded" });
-    expect(db.prepare(`SELECT COUNT(*) AS count FROM thesis_history WHERE thesis_id=?`).get(thesis.id)).toEqual({ count: 2 });
+    expect(replacement).toEqual(expect.objectContaining({ ownerId: "member_a", symbol: "NVDA.US", supersedesId: thesisId }));
+    expect(db.prepare(`SELECT status FROM theses WHERE id=?`).get(thesisId)).toEqual({ status: "superseded" });
+    expect(db.prepare(`SELECT COUNT(*) AS count FROM thesis_history WHERE thesis_id=?`).get(thesisId)).toEqual({ count: 2 });
     expect(() => service.supersedeThesis("member_b", String(replacement.id), { direction: "bear" })).toThrow(/无权/u);
   });
 

@@ -263,22 +263,23 @@ export function createBrokerExecutorServer(deps: BrokerExecutorServerDeps): Serv
   // yields heldQuantityForSymbol: undefined, which risk.ts's own default
   // (unknown position -> 0 held, conservative) then applies.
   function readLatestOfficialPaperRiskFactsForOwner(
-    ownerId: string,
+    ownerIds: readonly string[],
     symbol: string,
     executionMode: MemberExecutionContext["mode"]
   ): OfficialPaperRiskFacts | undefined {
     const reasons = executionMode === "member"
       ? ["hourly_poll_per_member", "post_open_pnl_per_member"]
       : ["hourly_poll", "post_open_pnl"];
-    const ownRow = db
+    const ownerPlaceholders = ownerIds.map(() => "?").join(",");
+    const ownRow = ownerIds.length > 0 ? db
       .prepare(`
         SELECT fetched_at, net_assets, market_value, positions, raw
         FROM official_paper_snapshots
-        WHERE owner_id = ? AND reason IN (?, ?)
+        WHERE owner_id IN (${ownerPlaceholders}) AND reason IN (?, ?)
         ORDER BY fetched_at DESC
         LIMIT 1
       `)
-      .get(ownerId, ...reasons) as Record<string, unknown> | undefined;
+      .get(...ownerIds, ...reasons) as Record<string, unknown> | undefined : undefined;
 
     const legacyRow = executionMode === "legacy-global" ? (db
       .prepare(`
@@ -317,13 +318,47 @@ export function createBrokerExecutorServer(deps: BrokerExecutorServerDeps): Serv
       ? Math.max(recordedExposureUsd, positionValuation.grossExposureUsd)
       : 0;
     const valuationReliable = positionValuation.reliable && accountNetLiqUsd !== undefined;
+    const weeklyLossPercent = accountNetLiqUsd === undefined
+      ? undefined
+      : readWeeklyLossPercentForAccount(ownerIds, reasons, fetchedAt, accountNetLiqUsd);
     return {
       accountNetLiq: accountNetLiqUsd ?? 0,
       currentExposureUsd,
       fetchedAt,
       valuationReliable,
+      ...(weeklyLossPercent !== undefined ? { weeklyLossPercent } : {}),
       ...(heldQuantityForSymbol !== undefined ? { heldQuantityForSymbol } : {})
     };
+  }
+
+  function readWeeklyLossPercentForAccount(
+    ownerIds: readonly string[],
+    reasons: readonly string[],
+    currentFetchedAt: string,
+    currentAccountNetLiqUsd: number
+  ): number | undefined {
+    if (ownerIds.length === 0 || reasons.length !== 2 || !(currentAccountNetLiqUsd > 0)) return undefined;
+    const currentMs = new Date(currentFetchedAt).getTime();
+    if (!Number.isFinite(currentMs)) return undefined;
+    const since = new Date(currentMs - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const ownerPlaceholders = ownerIds.map(() => "?").join(",");
+    const rows = db.prepare(`
+      SELECT fetched_at,net_assets,positions,raw
+      FROM official_paper_snapshots
+      WHERE owner_id IN (${ownerPlaceholders}) AND reason IN (?,?)
+        AND fetched_at>=? AND fetched_at<=?
+      ORDER BY fetched_at ASC
+    `).all(...ownerIds, ...reasons, since, currentFetchedAt) as Array<Record<string, unknown>>;
+    for (const row of rows) {
+      const reported = Number(row.net_assets);
+      if (!Number.isFinite(reported)) continue;
+      const valuation = readPositionValuation(row.positions);
+      const baseline = readAccountNetLiqUsd(row.raw, reported, valuation);
+      if (baseline !== undefined && baseline > 0) {
+        return ((currentAccountNetLiqUsd - baseline) / baseline) * 100;
+      }
+    }
+    return undefined;
   }
 
   interface PositionValuationUsd {
@@ -688,12 +723,12 @@ export function createBrokerExecutorServer(deps: BrokerExecutorServerDeps): Serv
         }
 
         let executionContext: MemberExecutionContext;
+        const activeMemberIds = members.listActive().map((member) => member.id);
+        const resolveExecutionContext = (ownerId: string): MemberExecutionContext => deps.executionContextResolver
+          ? deps.executionContextResolver(ownerId)
+          : resolveMemberExecutionContext(ownerId, { activeMemberIds });
         try {
-          executionContext = deps.executionContextResolver
-            ? deps.executionContextResolver(proposal.ownerId)
-            : resolveMemberExecutionContext(proposal.ownerId, {
-                activeMemberIds: members.listActive().map((member) => member.id)
-              });
+          executionContext = resolveExecutionContext(proposal.ownerId);
         } catch (credentialError) {
           const message = redactSensitiveText((credentialError as Error).message);
           audit.write("broker-executor", "ticket.rejected.credentials", {
@@ -708,10 +743,31 @@ export function createBrokerExecutorServer(deps: BrokerExecutorServerDeps): Serv
           return;
         }
 
-        // ---- Global Constraint ④: per-owner risk, budget includes this
-        // owner's own OPEN (not yet filled/cancelled/rejected) orders ----
+        // Multiple AlphaLoop members may intentionally point at one broker
+        // account. Account facts and outstanding orders must then share one
+        // 10% budget and one weekly-loss breaker, rather than granting each
+        // owner another allowance. A missing accountKey retains the historical
+        // owner-only behavior for injected/legacy test contexts.
+        const accountOwnerIds = [proposal.ownerId];
+        if (executionContext.accountKey) {
+          for (const candidateId of activeMemberIds) {
+            if (candidateId === proposal.ownerId) continue;
+            try {
+              if (resolveExecutionContext(candidateId).accountKey === executionContext.accountKey) {
+                accountOwnerIds.push(candidateId);
+              }
+            } catch {
+              // A member without usable broker credentials is not part of
+              // this account. The proposal owner's own credential resolution
+              // already succeeded above; no fallback is introduced here.
+            }
+          }
+        }
+
+        // ---- Global Constraint ④: per-account risk, budget includes every
+        // OPEN order for members sharing the same broker account. ----
         let riskFacts = readLatestOfficialPaperRiskFactsForOwner(
-          proposal.ownerId,
+          accountOwnerIds,
           ticket.symbol,
           executionContext.mode
         );
@@ -725,22 +781,28 @@ export function createBrokerExecutorServer(deps: BrokerExecutorServerDeps): Serv
         // missing position (heldQuantityForSymbol undefined) already counts
         // the whole sell as risk-increasing.
         if (proposal.side === "sell" && riskFacts?.heldQuantityForSymbol !== undefined) {
-          const openSellQuantity = officialPaperOrders.sumOpenSellQuantityForOwnerSymbol(
-            proposal.ownerId,
-            ticket.symbol,
-            riskFacts.fetchedAt
+          const openSellQuantity = accountOwnerIds.reduce(
+            (sum, ownerId) => sum + officialPaperOrders.sumOpenSellQuantityForOwnerSymbol(
+              ownerId,
+              ticket.symbol,
+              riskFacts?.fetchedAt
+            ),
+            0
           );
           riskFacts = {
             ...riskFacts,
             heldQuantityForSymbol: Math.max(0, riskFacts.heldQuantityForSymbol - openSellQuantity)
           };
         }
-        const openOrdersNotionalUsd = officialPaperOrders.sumOpenNotionalForOwner(
-          proposal.ownerId,
-          riskFacts?.fetchedAt
+        const openOrdersNotionalUsd = accountOwnerIds.reduce(
+          (sum, ownerId) => sum + officialPaperOrders.sumOpenNotionalForOwner(ownerId, riskFacts?.fetchedAt),
+          0
         );
         const dayStartIso = startOfUtcDay(nowDate()).toISOString();
-        const openIdeas = officialPaperOrders.countSubmittedTodayForOwner(proposal.ownerId, dayStartIso);
+        const openIdeas = accountOwnerIds.reduce(
+          (sum, ownerId) => sum + officialPaperOrders.countSubmittedTodayForOwner(ownerId, dayStartIso),
+          0
+        );
         // dailyNewRiskPercent approximates "risk already committed today" by
         // this owner's currently-open notional as a percent of account net
         // liq - the same figure the budget gate below uses, since in this

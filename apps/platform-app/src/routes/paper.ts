@@ -1062,15 +1062,15 @@ function renderPositionDonutCard(snapshot: OwnerSnapshot | null): Html {
 
 const PROPOSAL_HISTORY_LIMIT = 20;
 
-/** The five states req §1.6 asks for badges on, plus the two terminal
- * execution states the proposals CHECK constraint also allows. */
+/** Proposal workflow states. `executed` means the execution service accepted
+ * and submitted the ticket; only broker lifecycle evidence may say 成交. */
 const PROPOSAL_STATUS_LABELS: Record<string, string> = {
   pending: "待审批",
   approved: "已批准",
   approved_half: "减半批准",
   rejected: "已拒绝",
   expired: "已作废",
-  executed: "已成交",
+  executed: "已提交券商 / 已执行",
   failed: "执行失败"
 };
 
@@ -1086,8 +1086,20 @@ const PROPOSAL_STATUS_PILL: Record<string, string> = {
 
 const PROPOSAL_SIDE_LABELS: Record<string, string> = { buy: "买入", sell: "卖出" };
 
+function proposalHistoryStatus(row: ProposalHistoryRow): string {
+  const broker = (row.brokerStatus ?? "").toLowerCase();
+  const stage = (row.lifecycleStage ?? "").toLowerCase();
+  if (stage === "filled" || broker === "filled") return "已成交";
+  if (broker.includes("partial")) return "部分成交";
+  if (stage === "cancelled" || broker === "cancelled" || broker === "canceled") return "已撤销";
+  if (stage === "expired" || broker === "expired") return "已过期";
+  if (stage === "rejected" || broker === "rejected") return "已拒绝";
+  if (stage === "failed") return "执行失败";
+  return PROPOSAL_STATUS_LABELS[row.status] ?? row.status;
+}
+
 function renderProposalHistoryRow(row: ProposalHistoryRow): Html {
-  const statusLabel = PROPOSAL_STATUS_LABELS[row.status] ?? row.status;
+  const statusLabel = proposalHistoryStatus(row);
   const pillClass = PROPOSAL_STATUS_PILL[row.status] ?? "";
   const side = PROPOSAL_SIDE_LABELS[row.side] ?? row.side;
   const when = row.decidedAt ?? row.createdAt;
@@ -1104,7 +1116,7 @@ function renderProposalsHistoryCard(proposals: ProposalHistoryRow[]): Html {
       ? joinHtml(proposals.map(renderProposalHistoryRow))
       : renderEmptyState(
           "你还没有任何提案记录。",
-          "现在提案只有一条产生路径：在飞书里说一句「给我出一条 NVDA 的提案」。收盘后自动出提案（每次 0-2 条）还没接上，所以不开盘也不会自己冒出提案来。提出后审批卡发到你的飞书单聊，24 小时无操作自动作废；没有已批准提案的下单请求会被服务端拒绝。"
+          "可以直接在本页创建待审批提案，也可以在飞书里提出。创建只会发送审批卡，不会调用券商；24 小时无操作自动作废，没有本人明确批准的下单请求会被服务端拒绝。"
         );
   return html`<section class="card w2 dt-w4">
     <h2>提案与成交历史</h2>

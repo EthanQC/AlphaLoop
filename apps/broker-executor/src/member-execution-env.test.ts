@@ -56,6 +56,7 @@ describe("resolveMemberExecutionContext", () => {
     });
 
     expect(resolved.mode).toBe("legacy-global");
+    expect(resolved.accountKey).toBe("longbridge:legacy-global");
     expect(resolved.env.LONGBRIDGE_ACCESS_TOKEN).toBe("legacy-global-token");
     expect(resolved.env).not.toBe(safeBase);
   });
@@ -194,6 +195,36 @@ describe("resolveMemberExecutionContext", () => {
     expect(resolved.env.LONGBRIDGE_OPENAPI_TOKEN_PATH).toBeUndefined();
     expect(resolved.env.HOME).toBe(join(root, "mem_owner", ".longbridge-home"));
     expect(resolved.env.LONGBRIDGE_RATE_LIMIT_DIR).toBe(join(root, "mem_owner", "rate-limit"));
+    expect(resolved.accountKey).toMatch(/^longbridge:credentials:/u);
+  });
+
+  it("groups different member credentials under an explicit shared broker account id", () => {
+    const root = tempRoot();
+    writeCredentials(root, "mem_owner", [
+      "ALPHALOOP_BROKER_ACCOUNT_ID=paper-team-1",
+      "LONGBRIDGE_ACCESS_TOKEN=owner-token",
+      "LONGBRIDGE_ACCOUNT_MODE=paper"
+    ].join("\n"));
+    writeCredentials(root, "mem_other", [
+      "ALPHALOOP_BROKER_ACCOUNT_ID=paper-team-1",
+      "LONGBRIDGE_ACCESS_TOKEN=other-token",
+      "LONGBRIDGE_ACCOUNT_MODE=paper"
+    ].join("\n"));
+
+    const owner = resolveMemberExecutionContext("mem_owner", {
+      credentialsRoot: root,
+      activeMemberIds: ["mem_owner", "mem_other"],
+      baseEnv: safeBase
+    });
+    const other = resolveMemberExecutionContext("mem_other", {
+      credentialsRoot: root,
+      activeMemberIds: ["mem_owner", "mem_other"],
+      baseEnv: safeBase
+    });
+
+    expect(owner.accountKey).toBe("longbridge:account:paper-team-1");
+    expect(other.accountKey).toBe(owner.accountKey);
+    expect(owner.env.ALPHALOOP_BROKER_ACCOUNT_ID).toBeUndefined();
   });
 
   it("fails closed when member-credential mode exists but this owner has no file", () => {

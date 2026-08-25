@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 
 const MEMBER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 const ENV_LINE_PATTERN = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/u;
@@ -39,6 +40,9 @@ export interface ResolveMemberExecutionEnvOptions {
 export interface MemberExecutionContext {
   env: NodeJS.ProcessEnv;
   mode: "legacy-global" | "member";
+  /** Non-secret stable grouping key. Members with the same key share one
+   * broker account and therefore one budget/circuit-breaker envelope. */
+  accountKey?: string;
 }
 
 /**
@@ -77,7 +81,7 @@ export function resolveMemberExecutionContext(
       );
     }
     assertOfficialPaperEnv(baseEnv);
-    return { env: baseEnv, mode: "legacy-global" };
+    return { env: baseEnv, mode: "legacy-global", accountKey: "longbridge:legacy-global" };
   }
 
   const memberDir = join(credentialsRoot, ownerId);
@@ -106,7 +110,24 @@ export function resolveMemberExecutionContext(
     throw new Error(`Owner-specific credentials for ${ownerId} do not contain an access token.`);
   }
   assertOfficialPaperEnv(resolved);
-  return { env: resolved, mode: "member" };
+  const explicitAccountId = parsed.ALPHALOOP_BROKER_ACCOUNT_ID?.trim();
+  if (explicitAccountId && !/^[A-Za-z0-9._:-]{1,120}$/u.test(explicitAccountId)) {
+    throw new Error("ALPHALOOP_BROKER_ACCOUNT_ID must use 1-120 safe identifier characters.");
+  }
+  const credentialFingerprint = createHash("sha256")
+    .update([
+      parsed.LONGBRIDGE_APP_KEY ?? parsed.LONGPORT_APP_KEY ?? "",
+      parsed.LONGBRIDGE_ACCESS_TOKEN ?? parsed.LONGPORT_ACCESS_TOKEN ?? ""
+    ].join("\0"))
+    .digest("hex")
+    .slice(0, 24);
+  return {
+    env: resolved,
+    mode: "member",
+    accountKey: explicitAccountId
+      ? `longbridge:account:${explicitAccountId}`
+      : `longbridge:credentials:${credentialFingerprint}`
+  };
 }
 
 function assertSafeMemberId(memberId: string): void {

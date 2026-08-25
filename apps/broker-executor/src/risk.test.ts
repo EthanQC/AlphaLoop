@@ -5,6 +5,42 @@ import type { RuleSet } from "@packages/shared-types";
 import { evaluateRisk } from "./risk.js";
 
 describe("evaluateRisk", () => {
+  it("blocks the whole shared account after an account-wide weekly loss beyond 3%", () => {
+    const result = evaluateRisk(
+      {
+        id: "ticket_weekly_breaker",
+        source: "test",
+        submittedAt: new Date().toISOString(),
+        environment: "paper",
+        assetClass: "stock",
+        symbol: "AAPL.US",
+        side: "buy",
+        quantity: 1,
+        conviction: "normal",
+        notionalUsd: 100
+      },
+      {
+        version: "v1.0.0",
+        scope: "paper",
+        maxIdeaExposurePercent: 10,
+        maxHighConvictionExposurePercent: 10,
+        maxConcurrentIdeas: 8,
+        maxHighConvictionIdeas: 2,
+        maxDailyNewRiskPercent: 10,
+        allowedOptionStrategies: [],
+        notes: []
+      },
+      {
+        accountNetLiq: 96_000,
+        currentExposureUsd: 0,
+        fetchedAt: new Date().toISOString(),
+        weeklyLossPercent: -4
+      }
+    );
+
+    expect(result.status).toBe("block");
+    expect(result.reasons.join(" ")).toMatch(/本周回撤.*3%/u);
+  });
   it("blocks oversized ideas", () => {
     const result = evaluateRisk(
       {

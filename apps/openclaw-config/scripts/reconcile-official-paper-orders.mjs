@@ -561,6 +561,13 @@ function reconcileStuckFailedProposal(db, proposals, reports, audit, input) {
   }
 
   const deterministicReportId = `report_reconcile_${proposalId}`;
+  // Approval is the owner's immutable decision record. Reconciliation may
+  // repair execution workflow status and ticket linkage, but it must never
+  // re-stamp who decided or when the decision happened.
+  const approvalDecision = {
+    decidedAt: proposal.decidedAt ?? null,
+    decidedBy: proposal.decidedBy ?? null
+  };
   const existingReport = db.prepare(`
     SELECT id, created_at,
       json_extract(metadata, '$.lifecycleStage') AS lifecycle_stage,
@@ -648,6 +655,8 @@ function reconcileStuckFailedProposal(db, proposals, reports, audit, input) {
           localStatus,
           lifecycleStage: stage,
           source: "reconcile-official-paper-orders",
+          approvalDecidedAt: approvalDecision.decidedAt,
+          approvalDecidedBy: approvalDecision.decidedBy,
           note: "对账补记（adopt 或 matched 分支）：券商已确认订单，现原子收口提案状态与执行报告。"
         },
         // Refresh the same report in place as broker truth becomes more
@@ -659,12 +668,21 @@ function reconcileStuckFailedProposal(db, proposals, reports, audit, input) {
     }
 
     proposals.markExecuted(proposalId, ticketId);
+    const updatedProposal = proposals.getById(proposalId);
+    if (
+      !updatedProposal
+      || (updatedProposal.decidedAt ?? null) !== approvalDecision.decidedAt
+      || (updatedProposal.decidedBy ?? null) !== approvalDecision.decidedBy
+    ) {
+      throw new Error(`Reconciliation attempted to rewrite immutable approval decision for proposal ${proposalId}.`);
+    }
     audit.write("reconcile", "adopted_order_unstuck_failed_proposal", {
       proposalId,
       ticketId,
       externalOrderId,
       lifecycleStage: stage,
-      reportId
+      reportId,
+      approvalDecision
     });
     db.exec("COMMIT;");
   } catch (error) {

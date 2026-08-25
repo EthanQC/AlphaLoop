@@ -213,6 +213,8 @@ export interface ProposalHistoryRow {
   status: string;
   createdAt: string;
   decidedAt: string | null;
+  lifecycleStage: string | null;
+  brokerStatus: string | null;
 }
 
 /**
@@ -226,10 +228,16 @@ export interface ProposalHistoryRow {
 export function loadProposalHistory(db: DatabaseSync, ownerId: string, limit: number): ProposalHistoryRow[] {
   const rows = db
     .prepare(`
-      SELECT id, symbol, side, quantity, status, created_at, decided_at
-      FROM proposals
-      WHERE owner_id = ?
-      ORDER BY created_at DESC
+      SELECT p.id, p.symbol, p.side, p.quantity, p.status, p.created_at, p.decided_at,
+        (SELECT l.lifecycle_stage FROM official_paper_order_lifecycle l
+          WHERE l.ticket_id = 'ticket_prop_' || p.id
+          ORDER BY l.last_observed_at DESC LIMIT 1) AS lifecycle_stage,
+        (SELECT l.broker_status FROM official_paper_order_lifecycle l
+          WHERE l.ticket_id = 'ticket_prop_' || p.id
+          ORDER BY l.last_observed_at DESC LIMIT 1) AS broker_status
+      FROM proposals p
+      WHERE p.owner_id = ?
+      ORDER BY p.created_at DESC
       LIMIT ?
     `)
     .all(ownerId, limit) as Array<Record<string, unknown>>;
@@ -241,6 +249,8 @@ export function loadProposalHistory(db: DatabaseSync, ownerId: string, limit: nu
     quantity: Number(row.quantity),
     status: String(row.status),
     createdAt: String(row.created_at),
-    decidedAt: row.decided_at === null || row.decided_at === undefined ? null : String(row.decided_at)
+    decidedAt: row.decided_at === null || row.decided_at === undefined ? null : String(row.decided_at),
+    lifecycleStage: row.lifecycle_stage === null || row.lifecycle_stage === undefined ? null : String(row.lifecycle_stage),
+    brokerStatus: row.broker_status === null || row.broker_status === undefined ? null : String(row.broker_status)
   }));
 }

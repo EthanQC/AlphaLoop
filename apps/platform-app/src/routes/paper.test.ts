@@ -387,6 +387,23 @@ describe("paper route (GET /paper)", () => {
     return id;
   }
 
+  function seedProposalLifecycle(
+    proposalId: string,
+    ownerId: string,
+    brokerStatus: string,
+    lifecycleStage: string
+  ): void {
+    db.prepare(`
+      INSERT INTO official_paper_order_lifecycle
+        (id,ticket_id,external_order_id,provider,environment,account_mode,symbol,asset_class,
+         side,quantity,limit_price,broker_status,local_status,lifecycle_stage,submitted_at,
+         last_observed_at,raw,notes,owner_id)
+      VALUES (?,?,'ext','longbridge-paper','paper','paper','NVDA.US','stock',
+              'buy',1,100,?,'submitted',?,'2026-07-27T13:01:00.000Z',
+              '2026-07-27T13:02:00.000Z','{}','[]',?)
+    `).run(createId("lifecycle"), `ticket_prop_${proposalId}`, brokerStatus, lifecycleStage, ownerId);
+  }
+
   it("renders the viewer's real proposals with a state badge and a link to the detail page", async () => {
     const { member, token } = seedMemberWithToken();
     const id = seedProposal(member.id, { status: "approved_half" });
@@ -402,6 +419,21 @@ describe("paper route (GET /paper)", () => {
     expect(body).not.toContain(">2026-07-27T13:00:00.000Z<");
     // The placeholder this replaced.
     expect(body).not.toContain("P6 上线");
+  });
+
+  it("never calls executed a fill and prefers the broker lifecycle's real state", async () => {
+    const { member, token } = seedMemberWithToken();
+    const submittedId = seedProposal(member.id, { symbol: "AAPL.US", status: "executed" });
+    const partialId = seedProposal(member.id, { symbol: "NVDA.US", status: "executed" });
+    seedProposalLifecycle(partialId, member.id, "PartialFilled", "pending");
+
+    const body = await (await authed("/paper", token)).text();
+
+    expect(body).toContain(`/proposal/${submittedId}`);
+    expect(body).toContain("已提交券商 / 已执行");
+    expect(body).toContain(`/proposal/${partialId}`);
+    expect(body).toContain("部分成交");
+    expect(body).not.toContain(">已成交</span>");
   });
 
   it("shows an honest empty state - naming the real mechanism - when the viewer has no proposals", async () => {

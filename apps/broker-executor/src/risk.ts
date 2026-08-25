@@ -40,6 +40,9 @@ export interface OfficialPaperRiskFacts {
   // below), i.e. the WHOLE sell counts as risk-increasing, same as an
   // unknown/no-position sell.
   heldQuantityForSymbol?: number;
+  /** Account-wide weekly return in percentage points, aggregated before the
+   * risk gate when several members share one broker account. */
+  weeklyLossPercent?: number;
 }
 
 export function evaluateRisk(
@@ -66,6 +69,17 @@ export function evaluateRisk(
     status = escalateStatus(status, "block");
     reasons.push(
       "OpenClaw 官方模拟盘订单需要 SQLite 中的新鲜可信官方模拟盘账户快照；调用方传入的暴露 metadata 会被忽略。"
+    );
+  }
+
+  if (
+    ticket.environment === "paper"
+    && trustedPaperFacts?.weeklyLossPercent !== undefined
+    && trustedPaperFacts.weeklyLossPercent < -3
+  ) {
+    status = escalateStatus(status, "block");
+    reasons.push(
+      `官方模拟盘账户本周回撤 ${trustedPaperFacts.weeklyLossPercent.toFixed(2)}% 已超过 3% 熔断线，暂停新增执行。`
     );
   }
 
@@ -213,6 +227,13 @@ function validateOfficialPaperRiskFacts(facts?: OfficialPaperRiskFacts): Officia
     (facts.valuationReliable !== false && facts.accountNetLiq <= 0) ||
     !Number.isFinite(facts.currentExposureUsd) ||
     facts.currentExposureUsd < 0
+  ) {
+    return undefined;
+  }
+
+  if (
+    facts.weeklyLossPercent !== undefined
+    && !Number.isFinite(facts.weeklyLossPercent)
   ) {
     return undefined;
   }

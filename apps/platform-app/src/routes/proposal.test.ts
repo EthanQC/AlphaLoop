@@ -182,7 +182,7 @@ describe("proposal route (GET /proposal/<id>)", () => {
       { status: "approved_half", label: "部分批准" },
       { status: "rejected", label: "已拒绝" },
       { status: "expired", label: "已过期" },
-      { status: "executed", label: "已批准·已成交" },
+      { status: "executed", label: "已提交券商 / 已执行" },
       { status: "failed", label: "熔断暂停" }
     ];
 
@@ -344,6 +344,31 @@ describe("proposal route (GET /proposal/<id>)", () => {
       expect(body).toContain("最新状态");
       expect(body).toContain("New");
     });
+
+    for (const testCase of [
+      { brokerStatus: "PartialFilled", lifecycleStage: "pending", label: "部分成交" },
+      { brokerStatus: "Filled", lifecycleStage: "filled", label: "已成交" },
+      { brokerStatus: "Canceled", lifecycleStage: "cancelled", label: "已撤销" },
+      { brokerStatus: "Expired", lifecycleStage: "expired", label: "已过期" }
+    ]) {
+      it(`renders ${testCase.brokerStatus} as ${testCase.label}`, async () => {
+        const { member, token } = seedMemberWithToken();
+        const id = seedProposal(db, {
+          ownerId: member.id,
+          status: "executed",
+          decidedAt: "2026-07-10T01:00:00.000Z",
+          decidedBy: member.id
+        });
+        seedLifecycleRow(db, { proposalId: id, ownerId: member.id, ...testCase });
+
+        const body = await (await authed(`/proposal/${id}`, token)).text();
+
+        expect(body).toContain(testCase.label);
+        if (testCase.lifecycleStage !== "filled") {
+          expect(body).not.toContain("已批准·已成交");
+        }
+      });
+    }
 
     it("does not add lifecycle events when no matching lifecycle row exists (e.g. a rejected proposal)", async () => {
       const { member, token } = seedMemberWithToken();

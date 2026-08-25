@@ -616,6 +616,52 @@ describe("renderPnlReport 收支变化表: every row says what it actually is (s
   });
 });
 
+describe("official-paper money rendering follows broker currency facts", () => {
+  it("renders HKD account and position amounts as HKD instead of hardcoded USD", () => {
+    const snapshot = producedSnapshot({
+      fetchedAt: "2026-07-01T14:00:00.000Z",
+      assets: [{ netAssets: "780000", totalCash: "700000", currency: "HKD", buyPower: "700000", riskLevel: 1 }],
+      positions: [{ symbol: "0700.HK", name: "Tencent", market: "HK", currency: "HKD", quantity: "100", available: "100", costPrice: "400" }],
+      quotes: [{ symbol: "0700.HK", lastDone: "420" }]
+    });
+
+    const markdown = officialPaperMonitor.renderPnlReport(snapshot, null, null);
+
+    expect(markdown).toContain("780000.00 HKD");
+    expect(markdown).toContain("42000.00 HKD");
+    expect(markdown).not.toContain("780000.00 USD");
+  });
+
+  it("prints 币种未知 when the snapshot does not prove a currency", () => {
+    const snapshot = buildSnapshot({
+      primaryAsset: { net_assets: "100", total_cash: "50" },
+      positions: [{ symbol: "UNKNOWN", quantity: 1, costPrice: 10, price: 12, priceSource: "live" }],
+      quotes: []
+    });
+
+    const markdown = officialPaperMonitor.renderPnlReport(snapshot, null, null);
+
+    expect(markdown).toContain("100.00 币种未知");
+    expect(markdown).toContain("12.00 币种未知");
+    expect(markdown).not.toContain("100.00 USD");
+  });
+
+  it("refuses to subtract account balances across different currencies", () => {
+    const current = producedSnapshot({
+      fetchedAt: "2026-07-02T14:00:00.000Z",
+      assets: [{ netAssets: "780", totalCash: "700", currency: "HKD", buyPower: "700", riskLevel: 1 }],
+      positions: [],
+      quotes: []
+    });
+    const base = producedSnapshotWithBalances("100", "90", { fetchedAt: "2026-07-01T14:00:00.000Z", positions: [], quotes: [] });
+
+    const markdown = officialPaperMonitor.renderPnlReport(current, base, null);
+
+    expect(markdown).toContain("无法计算（币种不一致：HKD / USD）");
+    expect(markdown).not.toContain("+680.00");
+  });
+});
+
 describe("runManualSnapshot: audit item (b) - environment assertion is no longer skipped", () => {
   const originalEnv = { ...process.env };
 
@@ -848,11 +894,11 @@ describe("pollOfficialPaperPerMember", () => {
 
     officialPaperMonitor.saveSnapshot(db, buildSnapshot({
       fetchedAt: "2026-08-06T14:00:00.000Z",
-      primaryAsset: { net_assets: "100", total_cash: "50" }
+      primaryAsset: { net_assets: "100", total_cash: "50", currency: "USD" }
     }), "hourly_poll_per_member", "member_1");
     officialPaperMonitor.saveSnapshot(db, buildSnapshot({
       fetchedAt: "2026-08-06T14:00:00.000Z",
-      primaryAsset: { net_assets: "1000", total_cash: "500" }
+      primaryAsset: { net_assets: "1000", total_cash: "500", currency: "USD" }
     }), "hourly_poll_per_member", "member_2");
     // The legacy shared-account path historically stamped the sole active
     // member's owner id too.  It is closer to the target than the real member
@@ -860,7 +906,7 @@ describe("pollOfficialPaperPerMember", () => {
     // different account and report +1 instead of +20.
     officialPaperMonitor.saveSnapshot(db, buildSnapshot({
       fetchedAt: "2026-08-07T13:00:00.000Z",
-      primaryAsset: { net_assets: "119", total_cash: "59" }
+      primaryAsset: { net_assets: "119", total_cash: "59", currency: "USD" }
     }), "hourly_poll", "member_1");
 
     const deliveries: Array<Record<string, unknown>> = [];
@@ -871,7 +917,8 @@ describe("pollOfficialPaperPerMember", () => {
         fetchedAt: "2026-08-08T14:00:00.000Z",
         primaryAsset: {
           net_assets: member.id === "member_1" ? "120" : "1100",
-          total_cash: member.id === "member_1" ? "60" : "550"
+          total_cash: member.id === "member_1" ? "60" : "550",
+          currency: "USD"
         }
       }),
       deliverImpl: async (payload: Record<string, unknown>) => {

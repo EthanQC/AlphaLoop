@@ -1131,6 +1131,12 @@ describe("FIX 1: adopting a filled broker order un-sticks its proposal from 'fai
     const db = makeDb();
     seedMember(db, "member_1");
     const proposal = seedProposal(db, { symbol: "NVDA.US", side: "buy", quantity: 7, limitPrice: 120 });
+    const approval = new ProposalRepository(db).consumeApproval(proposal.approvalToken as string, {
+      decision: "approved",
+      decidedBy: "member_1",
+      decidedAt: "2026-07-15T13:59:00.000Z"
+    });
+    expect(approval.consumed).toBe(true);
     const ticketId = `ticket_prop_${proposal.id}`;
     new ProposalRepository(db).markFailed(proposal.id, "执行未确认（submit_unconfirmed）：模拟超时。");
 
@@ -1154,11 +1160,17 @@ describe("FIX 1: adopting a filled broker order un-sticks its proposal from 'fai
     const updatedProposal = new ProposalRepository(db).getById(proposal.id);
     expect(updatedProposal?.status).toBe("executed");
     expect(updatedProposal?.ticketId).toBe(ticketId);
+    expect(updatedProposal?.decidedAt).toBe("2026-07-15T13:59:00.000Z");
+    expect(updatedProposal?.decidedBy).toBe("member_1");
 
     const reports = new ExecutionReportRepository(db).listRecent(10, ["trade"]);
     expect(reports).toHaveLength(1);
     expect(reports[0]?.metadata?.ticketId).toBe(ticketId);
     expect(reports[0]?.metadata?.proposalId).toBe(proposal.id);
+    expect(reports[0]?.metadata).toMatchObject({
+      approvalDecidedAt: "2026-07-15T13:59:00.000Z",
+      approvalDecidedBy: "member_1"
+    });
   });
 
   it("atomically retries a failed report write without leaving the proposal executed and reportless", async () => {

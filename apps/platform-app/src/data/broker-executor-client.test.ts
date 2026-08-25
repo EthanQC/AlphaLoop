@@ -6,12 +6,12 @@ const proposal = { id: "proposal_1" };
 
 describe("approved proposal dispatcher", () => {
   it("sends only the proposal id with the shared-secret header", async () => {
-    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => new Response(JSON.stringify({ ok: true, ticketId: "ticket_1" }), {
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => new Response(JSON.stringify({ ok: true, ticketId: "ticket_1" }), {
       status: 200,
       headers: { "content-type": "application/json" }
     }));
     const result = await dispatchApprovedProposal(proposal, {
-      fetchImpl,
+      fetchImpl: fetchImpl as typeof fetch,
       baseUrl: "http://127.0.0.1:4312/",
       sharedSecret: "unit-secret"
     });
@@ -38,6 +38,7 @@ describe("approved proposal dispatcher", () => {
       sharedSecret: "top-secret-value"
     });
     expect(rejected.ok).toBe(false);
+    if (rejected.ok) throw new Error("expected broker rejection");
     expect(rejected.error).toContain("HTTP 403");
     expect(rejected.error).not.toContain("top-secret-value");
 
