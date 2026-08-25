@@ -1133,17 +1133,17 @@ function renderProposalDraftCard(viewer: Member, now: Date): Html {
   return html`<section class="card w2 dt-w4">
     <h2>新建模拟盘提案</h2>
     <p style="font-size:12px;color:var(--sub);margin-bottom:10px">这里只生成待审批提案，不会调用券商。预算影响会按最新同币种快照核算；币种或快照不足时明确显示无法核算。</p>
-    <form method="post" action="/proposal/create" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
+    <form class="form-grid form-grid-4" method="post" action="/proposal/create" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">
       <input type="hidden" name="csrf" value="${token}">
-      <input name="symbol" required placeholder="标的，例如 NVDA">
-      <select name="side"><option value="buy">买入</option><option value="sell">卖出</option></select>
-      <input name="quantity" type="number" min="0.0001" step="0.0001" required placeholder="数量">
-      <select name="orderType"><option value="limit">限价</option><option value="market">市价</option></select>
-      <input name="limitPrice" type="number" min="0.01" step="0.01" placeholder="限价（限价单必填）">
-      <input name="stopLoss" type="number" min="0.01" step="0.01" placeholder="止损位">
-      <input name="invalidation" placeholder="失效条件">
-      <input name="reason" required placeholder="提案理由">
-      <button class="btn primary" type="submit" style="grid-column:span 4">生成待审批提案</button>
+      <label class="field"><span>标的</span><input name="symbol" required placeholder="例如 NVDA"></label>
+      <label class="field"><span>方向</span><select name="side"><option value="buy">买入</option><option value="sell">卖出</option></select></label>
+      <label class="field"><span>数量</span><input name="quantity" type="number" min="0.0001" step="0.0001" required placeholder="股数"></label>
+      <label class="field"><span>订单类型</span><select name="orderType"><option value="limit">限价</option><option value="market">市价</option></select></label>
+      <label class="field"><span>限价</span><input name="limitPrice" type="number" min="0.01" step="0.01" placeholder="限价单必填"></label>
+      <label class="field"><span>止损位</span><input name="stopLoss" type="number" min="0.01" step="0.01" placeholder="可留空"></label>
+      <label class="field"><span>失效条件</span><input name="invalidation" placeholder="什么情况下放弃"></label>
+      <label class="field"><span>提案理由</span><input name="reason" required placeholder="为什么现在要做"></label>
+      <button class="btn primary form-submit" type="submit" style="grid-column:span 4">生成待审批提案</button>
     </form>
   </section>`;
 }

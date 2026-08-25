@@ -184,6 +184,9 @@ describe("strategy route (GET /strategy)", () => {
     expect(body).toContain("你还没有记过任何个股论点。");
     expect(body).toContain("圈内还没有人公开策略或论点。"); // circle section, DIFFERENT wording
     expect(body).not.toContain("P7 上线"); // no stale placeholder text anywhere
+    expect(body).toContain('class="form-grid form-grid-2"');
+    expect(body).toContain('<span>策略卡名称</span>');
+    expect(body).toContain('<span>目标下限</span>');
   });
 
   describe("① 我的纪律", () => {

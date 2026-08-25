@@ -201,15 +201,15 @@ function renderImpactBadge(event: NewsEventRow): Html {
   const direction = event.decisionDirection ?? event.impactDirection;
   const cls = directionClass(direction === "mixed" || direction === "unclear" ? "unknown" : direction);
   const label = DIRECTION_LABELS[direction ?? "unknown"];
-  return html`<span class="${cls}" style="display:inline-flex;align-items:center;border:1px solid currentColor;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:600">${label}</span>`;
+  return html`<span class="${cls}" style="display:inline-flex;align-items:center;border:1px solid currentColor;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600">${label}</span>`;
 }
 
 function renderAffectedChips(affected: readonly string[]): Html {
   if (affected.length === 0) {
-    return html`<span style="font-size:11px;color:var(--sub)">大盘/宏观</span>`;
+    return html`<span style="font-size:12.5px;color:var(--sub)">大盘/宏观</span>`;
   }
   const chips = affected.map(
-    (symbol) => html`<span class="mono" style="display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;color:var(--ink);margin:0 4px 4px 0">${symbol}</span>`
+    (symbol) => html`<span class="mono" style="display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:12.5px;color:var(--ink);margin:0 4px 4px 0">${symbol}</span>`
   );
   return joinHtml(chips);
 }
@@ -301,9 +301,9 @@ function renderEventCard(event: NewsEventRow, now: Date): Html {
   return html`<section class="card w2 dt-w2">
     <h2>${event.titleZh}${renderImpactBadge(event)}</h2>
     <div style="margin-bottom:8px">${renderAffectedChips(event.impactAffected)}</div>
-    ${event.whyShown ? html`<p style="font-size:12.5px;color:var(--accent);margin-bottom:8px">为什么给你看：${event.whyShown}</p>` : ""}
-    ${reason ? html`<p style="font-size:12.5px;color:var(--sub);margin-bottom:8px">${reason}</p>` : ""}
-    ${summary ? html`<p style="font-size:13px;color:var(--ink);white-space:pre-line;margin-bottom:10px">${summary}</p>` : ""}
+    ${event.whyShown ? html`<p style="font-size:14px;color:var(--accent);margin-bottom:8px">为什么给你看：${event.whyShown}</p>` : ""}
+    ${reason ? html`<p style="font-size:14px;color:var(--sub);margin-bottom:8px">${reason}</p>` : ""}
+    ${summary ? html`<p style="font-size:14.5px;color:var(--ink);line-height:1.7;white-space:pre-line;margin-bottom:10px">${summary}</p>` : ""}
     <div>${sources}</div>
   </section>`;
 }

@@ -273,14 +273,14 @@ function renderDecisionItem(item: TodayDecision["items"][number]): Html {
     ? html`<span class="pill">${DECISION_DIRECTION_LABELS[item.direction] ?? item.direction}</span>`
     : trustedHtml("");
   const symbols = item.affectedSymbols.length > 0
-    ? html`<span class="mono" style="font-size:12px;color:var(--sub)">${item.affectedSymbols.join(" · ")}</span>`
+    ? html`<span class="mono" style="font-size:13px;color:var(--sub)">${item.affectedSymbols.join(" · ")}</span>`
     : trustedHtml("");
   return html`<div style="padding:10px 0;border-bottom:1px dashed var(--line)">
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-      <b style="font-size:15px">${item.title}</b>${direction}${symbols}
+      <b style="font-size:16px">${item.title}</b>${direction}${symbols}
     </div>
-    <p style="font-size:13px;color:var(--sub);margin:5px 0 0">为什么给你看：${item.whyShown}</p>
-    ${item.actionHint ? html`<p style="font-size:13px;margin:4px 0 0">建议：${item.actionHint}</p>` : trustedHtml("")}
+    <p style="font-size:14px;color:var(--sub);margin:5px 0 0">为什么给你看：${item.whyShown}</p>
+    ${item.actionHint ? html`<p style="font-size:14px;margin:4px 0 0">建议：${item.actionHint}</p>` : trustedHtml("")}
   </div>`;
 }
 
@@ -302,7 +302,7 @@ function renderTodayDecisionBlock(decision: TodayDecision | null): Html {
     <h3 style="font-size:22px;line-height:1.35;margin:2px 0 6px">${decision.headline}</h3>
     <p style="font-size:15px;line-height:1.7;color:var(--sub)">${decision.summary}</p>
     ${items.length > 0 ? joinHtml(items.map(renderDecisionItem)) : trustedHtml("")}
-    <p class="mono" style="font-size:11px;color:var(--sub);margin-top:10px">数据截至 ${decision.dataAsOf ?? "未知"} · 置信度 ${decision.confidence}</p>
+    <p class="mono" style="font-size:12.5px;color:var(--sub);margin-top:12px">数据截至 ${decision.dataAsOf ?? "未知"} · 置信度 ${decision.confidence}</p>
   </section>`;
 }
 
@@ -486,7 +486,7 @@ function renderPaperOverviewBlock(
     </div>
     ${renderNetAssetsSparkline(series)}
     ${renderDegradedNote(snapshot)}
-    <p style="margin-top:8px"><a href="/paper" style="color:var(--accent);font-size:12px">查看我的模拟盘详情 →</a></p>
+    <p style="margin-top:8px"><a href="/paper" style="color:var(--accent);font-size:13.5px">查看我的模拟盘详情 →</a></p>
   </section>`;
 }
 

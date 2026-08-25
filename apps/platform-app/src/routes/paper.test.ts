@@ -415,6 +415,8 @@ describe("paper route (GET /paper)", () => {
     const body = await (await authed("/paper", token)).text();
 
     expect(body).toContain("提案与成交历史");
+    expect(body).toContain('class="form-grid form-grid-4"');
+    expect(body).toContain('<span>提案理由</span>');
     expect(body).toContain("减半批准");
     expect(body).toContain(`/proposal/${id}`);
     expect(body).toContain("TSM.US 买入 2.00 股");

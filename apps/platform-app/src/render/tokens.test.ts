@@ -94,11 +94,26 @@ describe("STRUCTURAL_CSS", () => {
     expect(STRUCTURAL_CSS).toContain(".bento{grid-template-columns:repeat(4,1fr);gap:14px;padding:0}");
   });
 
-  it("defines mobile .bento as a 2-column grid with w2 span helper", () => {
+  it("keeps the compact grid on tablets but collapses every phone card to one readable column", () => {
     expect(STRUCTURAL_CSS).toContain(".bento{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 12px}");
     expect(STRUCTURAL_CSS).toContain(".w2{grid-column:span 2}");
+    expect(STRUCTURAL_CSS).toContain("@media (max-width:600px){");
+    expect(STRUCTURAL_CSS).toContain(".bento{grid-template-columns:1fr}");
+    expect(STRUCTURAL_CSS).toContain(".w2{grid-column:span 1}");
     expect(STRUCTURAL_CSS).toContain(".dt-w2{grid-column:span 2}");
     expect(STRUCTURAL_CSS).toContain(".dt-w4{grid-column:span 4}");
+  });
+
+  it("sets a readable UI type floor and practical control sizes", () => {
+    expect(STRUCTURAL_CSS).toContain(".card h2{font-size:15px");
+    expect(STRUCTURAL_CSS).toMatch(/\.stat-line\{[^}]*font-size:14px/u);
+    expect(STRUCTURAL_CSS).toContain("input,select,textarea{min-height:40px");
+    expect(STRUCTURAL_CSS).toContain(".btn{min-height:40px");
+    expect(STRUCTURAL_CSS).toContain(".form-grid .field");
+  });
+
+  it("allows wide card children to scroll without widening the mobile grid", () => {
+    expect(STRUCTURAL_CSS).toMatch(/\.card\{[^}]*min-width:0/u);
   });
 
   it("defines the .tape ticker with prefers-reduced-motion handling", () => {

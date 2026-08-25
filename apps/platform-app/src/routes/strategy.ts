@@ -150,7 +150,7 @@ function renderDisciplineRow(rule: DisciplineRuleRow, stats: ComplianceStats, me
       ${statusPill}
       <form method="post" action="/strategy/rules/${rule.id}/${rule.enabled ? "disable" : "enable"}" style="display:inline">
         ${csrfInput(memberId, `strategy.rule.${rule.enabled ? "disable" : "enable"}`, now)}
-        <button class="btn" type="submit" style="font-size:12px;padding:2px 8px">${rule.enabled ? "停用" : "启用"}</button>
+        <button class="btn" type="submit" style="font-size:13px;padding:6px 10px">${rule.enabled ? "停用" : "启用"}</button>
       </form>
     </div>
     ${renderComplianceLine(stats)}
@@ -169,8 +169,8 @@ function renderDisciplineSection(rules: DisciplineRuleRow[], statsByRuleId: Map<
     <h2>我的纪律</h2>
     <form method="post" action="/strategy/rules/create" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
       ${csrfInput(memberId, "strategy.rule.create", now)}
-      <input name="ruleText" required placeholder="例如：单票不超过总资产 5%" style="flex:1;min-width:240px;padding:8px">
-      <select name="enforcement"><option value="hard">代码强制</option><option value="proposal_check">提案检查</option><option value="self">自我约束</option></select>
+      <label class="field" style="flex:1;min-width:240px"><span>纪律规则</span><input name="ruleText" required placeholder="例如：单票不超过总资产 5%"></label>
+      <label class="field"><span>执行方式</span><select name="enforcement"><option value="hard">代码强制</option><option value="proposal_check">提案检查</option><option value="self">自我约束</option></select></label>
       <button class="btn primary" type="submit" style="flex:none">新增纪律</button>
     </form>
     ${body}
@@ -201,7 +201,7 @@ function renderTierControl(kind: "theses" | "cards", id: string, visibility: str
   const label = promoting ? "设为公开" : "降回系统可用";
   return html`<form method="post" action="/strategy/${kind}/${id}/${action}" style="display:inline">
     ${csrfInput(memberId, `strategy.${kind === "theses" ? "thesis" : "card"}.visibility`, now)}
-    <button class="btn" type="submit" style="font-size:12px;padding:2px 8px">${label}</button>
+    <button class="btn" type="submit" style="font-size:13px;padding:6px 10px">${label}</button>
   </form>`;
 }
 
@@ -218,7 +218,7 @@ function renderStrategyCardRow(card: StrategyCardRow, memberId: string, now: Dat
       <form method="post" action="/strategy/cards/${card.id}/status" style="display:inline-flex;gap:4px">
         ${csrfInput(memberId, "strategy.card.status", now)}
         <select name="status"><option value="active">活跃</option><option value="paused">暂停</option><option value="retired">退役</option></select>
-        <button class="btn" type="submit" style="font-size:12px;padding:2px 8px">更新状态</button>
+        <button class="btn" type="submit" style="font-size:13px;padding:6px 10px">更新状态</button>
       </form>
     </div>
   </div>`;
@@ -233,15 +233,15 @@ function renderStrategyCardsSubsection(cards: StrategyCardRow[], memberId: strin
           "策略卡记的是一套打法（场景 / 进场条件 / 风控 / 离场规则）。在飞书单聊里说一句「记一条策略：…」即可创建；默认「系统可用」档只有你看得见，升到「公开」档才会出现在你的名片上。"
         );
   return html`<div style="margin-bottom:14px">
-    <h3 style="font-size:13px;color:var(--sub);margin:0 0 6px">策略卡</h3>
-    <form method="post" action="/strategy/cards/create" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px">
+    <h3 style="font-size:15px;color:var(--ink);margin:0 0 8px">策略卡</h3>
+    <form class="form-grid form-grid-2" method="post" action="/strategy/cards/create" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px">
       ${csrfInput(memberId, "strategy.card.create", now)}
-      <input name="name" required placeholder="策略卡名称">
-      <input name="scene" placeholder="适用场景">
-      <input name="entryCondition" placeholder="进场条件">
-      <input name="riskControl" placeholder="风险控制">
-      <input name="exitRule" placeholder="离场规则">
-      <button class="btn primary" type="submit">新增策略卡</button>
+      <label class="field"><span>策略卡名称</span><input name="name" required placeholder="例如：财报后回踩"></label>
+      <label class="field"><span>适用场景</span><input name="scene" placeholder="例如：财报后趋势确认"></label>
+      <label class="field"><span>进场条件</span><input name="entryCondition" placeholder="什么条件下可以进场"></label>
+      <label class="field"><span>风险控制</span><input name="riskControl" placeholder="仓位、止损或其他约束"></label>
+      <label class="field"><span>离场规则</span><input name="exitRule" placeholder="什么条件下离场"></label>
+      <button class="btn primary form-submit" type="submit">新增策略卡</button>
     </form>
     ${body}
   </div>`;
@@ -251,7 +251,7 @@ function renderEvidencePoints(points: string[]): Html {
   if (points.length === 0) {
     return renderInlineEmptyState("暂无依据");
   }
-  return joinHtml(points.map((point) => html`<li style="font-size:12.5px">${point}</li>`));
+  return joinHtml(points.map((point) => html`<li style="font-size:14px">${point}</li>`));
 }
 
 function renderJudgmentRow(entry: ThesisHistoryRow, outcome: ThesisOutcomeJudgmentResult | undefined): Html {
@@ -267,11 +267,11 @@ function renderJudgmentRow(entry: ThesisHistoryRow, outcome: ThesisOutcomeJudgme
 
 function renderHitRateLine(hitRate: ReturnType<typeof computeThesisOutcome>["hitRate"]): Html {
   if (hitRate.sample === "insufficient") {
-    return html`<p style="font-size:12px;color:var(--sub);margin-top:4px">样本不足（已判断 ${hitRate.n} 次${
+    return html`<p style="font-size:13px;color:var(--sub);margin-top:4px">样本不足（已判断 ${hitRate.n} 次${
       hitRate.reason ? html`，${hitRate.reason}` : trustedHtml("")
     }）</p>`;
   }
-  return html`<p style="font-size:12px;color:var(--sub);margin-top:4px">命中率 ${(hitRate.hitFraction * 100).toFixed(0)}%（${hitRate.hits} 命中 / ${hitRate.total} 共判断，样本 ${hitRate.n} 次）</p>`;
+  return html`<p style="font-size:13px;color:var(--sub);margin-top:4px">命中率 ${(hitRate.hitFraction * 100).toFixed(0)}%（${hitRate.hits} 命中 / ${hitRate.total} 共判断，样本 ${hitRate.n} 次）</p>`;
 }
 
 function renderThesisHistoryTimeline(
@@ -318,8 +318,8 @@ function renderMyThesisCard(
     <span style="margin-left:6px">${renderTierControl("theses", thesis.id, thesis.visibility, memberId, now)}</span>
     <div style="margin-top:4px">${range}${invalidation}</div>
     <div style="display:flex;gap:16px;margin-top:8px">
-      <div style="flex:1"><div style="font-size:12px;color:var(--sub)">看多依据</div><ul style="margin:4px 0 0;padding-left:16px">${renderEvidencePoints(thesis.bullPoints)}</ul></div>
-      <div style="flex:1"><div style="font-size:12px;color:var(--sub)">看空依据</div><ul style="margin:4px 0 0;padding-left:16px">${renderEvidencePoints(thesis.bearPoints)}</ul></div>
+      <div style="flex:1"><div style="font-size:13px;color:var(--sub)">看多依据</div><ul style="margin:4px 0 0;padding-left:16px">${renderEvidencePoints(thesis.bullPoints)}</ul></div>
+      <div style="flex:1"><div style="font-size:13px;color:var(--sub)">看空依据</div><ul style="margin:4px 0 0;padding-left:16px">${renderEvidencePoints(thesis.bearPoints)}</ul></div>
     </div>
     ${renderThesisHistoryTimeline(history, outcomeByJudgmentId)}
     ${history.length > 0 ? renderHitRateLine(outcome.hitRate) : trustedHtml("")}
@@ -345,15 +345,15 @@ function renderThesesSubsection(theses: ThesisEvidenceRow[], historyByThesisId: 
           "论点卡记的是「看多/看空 + 目标区间 + 失效价 + 依据」，系统会拿它做策略对照并按代码回算事后走势与命中率（样本 <10 会标「样本不足」）。在飞书单聊里说一句「记一条 NVDA 的看多论点，目标 x 到 y，跌破 z 失效」即可创建。"
         );
   return html`<div>
-    <h3 style="font-size:13px;color:var(--sub);margin:0 0 6px">论点</h3>
-    <form method="post" action="/strategy/theses/create" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+    <h3 style="font-size:15px;color:var(--ink);margin:0 0 8px">论点</h3>
+    <form class="form-grid form-grid-2" method="post" action="/strategy/theses/create" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px">
       ${csrfInput(memberId, "strategy.thesis.create", now)}
-      <input name="symbol" required placeholder="NVDA" style="width:100px">
-      <select name="direction"><option value="bull">看多</option><option value="bear">看空</option><option value="neutral">中性</option></select>
-      <input name="targetLow" type="number" step="0.01" placeholder="目标下限" style="width:110px">
-      <input name="targetHigh" type="number" step="0.01" placeholder="目标上限" style="width:110px">
-      <input name="invalidationPrice" type="number" step="0.01" placeholder="失效价" style="width:100px">
-      <button class="btn primary" type="submit" style="flex:none">新增论点</button>
+      <label class="field"><span>标的</span><input name="symbol" required placeholder="NVDA"></label>
+      <label class="field"><span>方向</span><select name="direction"><option value="bull">看多</option><option value="bear">看空</option><option value="neutral">中性</option></select></label>
+      <label class="field"><span>目标下限</span><input name="targetLow" type="number" step="0.01" placeholder="可留空"></label>
+      <label class="field"><span>目标上限</span><input name="targetHigh" type="number" step="0.01" placeholder="可留空"></label>
+      <label class="field"><span>失效价</span><input name="invalidationPrice" type="number" step="0.01" placeholder="可留空"></label>
+      <button class="btn primary form-submit" type="submit">新增论点</button>
     </form>
     ${body}
   </div>`;
