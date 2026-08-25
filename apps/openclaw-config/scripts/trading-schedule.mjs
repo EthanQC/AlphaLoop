@@ -25,6 +25,8 @@ const NYSE_EARLY_CLOSE_DATES = new Set([
   "2026-11-27",
   "2026-12-24"
 ]);
+const DECISION_BRIEF_LEAD_MS = 90 * 60_000;
+const DECISION_BRIEF_WAKE_GRACE_MS = 60 * 60_000;
 
 export const CALENDAR_COVERED_YEARS = Array.from(
   new Set(
@@ -56,8 +58,12 @@ function nyLocalTimeUtcMs(dateLabel, hour, minute) {
 }
 
 /**
- * True only at the candidate instant exactly 90 minutes before the regular
- * NYSE 09:30 America/New_York open. Holiday coverage is fail-loud: a missing
+ * True during the bounded wake window beginning 90 minutes before the regular
+ * NYSE 09:30 America/New_York open. OpenClaw schedules the correct Shanghai
+ * candidate hour but uses `wake: next-heartbeat`, so an equality check down to
+ * the millisecond makes practically every real invocation miss. A one-hour
+ * half-open grace window tolerates a full heartbeat interval while excluding
+ * the next DST candidate hour at its exact boundary. Holiday coverage is fail-loud: a missing
  * year must never silently cancel every future decision brief.
  */
 export function isDecisionBriefSlot(date = new Date()) {
@@ -71,7 +77,9 @@ export function isDecisionBriefSlot(date = new Date()) {
     return false;
   }
   const openMs = nyLocalTimeUtcMs(dateLabel, 9, 30);
-  return openMs - instant.getTime() === 90 * 60_000;
+  const windowStartMs = openMs - DECISION_BRIEF_LEAD_MS;
+  return instant.getTime() >= windowStartMs
+    && instant.getTime() < windowStartMs + DECISION_BRIEF_WAKE_GRACE_MS;
 }
 
 // ---------------------------------------------------------------------------

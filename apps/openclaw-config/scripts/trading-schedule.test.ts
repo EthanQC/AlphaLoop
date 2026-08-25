@@ -7,8 +7,15 @@ const schedule = await import("./trading-schedule.mjs");
 describe("trading schedule policy", () => {
   it("runs the daily decision slot 90 minutes before the real NYSE open across DST", () => {
     expect(schedule.isDecisionBriefSlot(new Date("2026-08-25T12:00:00.000Z"))).toBe(true);
+    expect(schedule.isDecisionBriefSlot(new Date("2026-08-25T12:00:00.250Z"))).toBe(true);
+    expect(schedule.isDecisionBriefSlot(new Date("2026-08-25T12:29:59.999Z"))).toBe(true);
+    expect(schedule.isDecisionBriefSlot(new Date("2026-08-25T12:30:00.000Z"))).toBe(true);
+    expect(schedule.isDecisionBriefSlot(new Date("2026-08-25T12:59:59.999Z"))).toBe(true);
     expect(schedule.isDecisionBriefSlot(new Date("2026-08-25T13:00:00.000Z"))).toBe(false);
     expect(schedule.isDecisionBriefSlot(new Date("2026-12-01T13:00:00.000Z"))).toBe(true);
+    expect(schedule.isDecisionBriefSlot(new Date("2026-12-01T13:29:59.999Z"))).toBe(true);
+    expect(schedule.isDecisionBriefSlot(new Date("2026-12-01T13:59:59.999Z"))).toBe(true);
+    expect(schedule.isDecisionBriefSlot(new Date("2026-12-01T14:00:00.000Z"))).toBe(false);
     expect(schedule.isDecisionBriefSlot(new Date("2026-12-01T12:00:00.000Z"))).toBe(false);
     expect(schedule.isDecisionBriefSlot(new Date("2026-09-07T12:00:00.000Z"))).toBe(false);
   });
