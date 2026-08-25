@@ -73,6 +73,7 @@ export interface PlatformServerDeps {
    * production, where updateInteractiveCard uses the real tenant-token HTTP
    * transport; tests inject a fake that records the payload. */
   cardTransport?: FeishuCallbackRouteDeps["cardTransport"];
+  proposalDispatcher?: FeishuCallbackRouteDeps["proposalDispatcher"];
 }
 
 // Process-level crash guard (2026-07 audit fix): the outer try/catch inside the request
@@ -157,7 +158,8 @@ export function createPlatformServer(deps: PlatformServerDeps): Server {
       handleFeishuCallbackRoute(req, res, url, {
         db: deps.db,
         ...(deps.now ? { now: deps.now } : {}),
-        ...(deps.cardTransport ? { cardTransport: deps.cardTransport } : {})
+        ...(deps.cardTransport ? { cardTransport: deps.cardTransport } : {}),
+        ...(deps.proposalDispatcher ? { proposalDispatcher: deps.proposalDispatcher } : {})
       })
     ) {
       return;

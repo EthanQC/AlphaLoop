@@ -50,12 +50,11 @@
  * guessed at: the header's unit is not something this repo can verify without
  * a real callback, and a wrong guess silently rejects every real click.
  *
- * WHAT THIS ENDPOINT DELIBERATELY DOES NOT DO: it does not submit anything to
- * broker-executor. The CLI's `approve` path does that (`submitToExecutor` in
- * proposals.mjs); a click here moves the proposal to approved/approved_half
- * and re-renders the card, and execution remains the executor's own
- * shared-secret path, still governed by ALLOW_LIVE_EXECUTION. A click
- * therefore never places an order by itself.
+ * APPROVAL DISPATCH: after the owner atomically consumes an approve or
+ * approve-half token, this endpoint sends only proposalId to broker-executor's
+ * shared-secret boundary. Reject never dispatches. A failed executor call
+ * does not roll the decision back; the immutable approved row remains
+ * available for explicit resubmit, while replayed clicks never dispatch twice.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -74,6 +73,7 @@ import {
   type ProposalCardDecision
 } from "@packages/shared-types";
 
+import { dispatchApprovedProposal, type BrokerDispatchResult } from "../data/broker-executor-client.js";
 import { guardAsyncWrite } from "./async-guard.js";
 
 /**
@@ -97,6 +97,7 @@ export interface FeishuCallbackRouteDeps {
    * inject a fake that records the payload instead of calling Feishu.
    */
   cardTransport?: CardTransport;
+  proposalDispatcher?: (proposal: { id: string }) => Promise<BrokerDispatchResult>;
 }
 
 type ToastType = "info" | "success" | "error" | "warning";
@@ -361,10 +362,23 @@ async function handleCardAction(
   new AuditLogRepository(deps.db).write("proposals", parsed.decision, {
     proposalId: updated?.id ?? proposal.id,
     actor: member.id,
-    token: parsed.token,
     source: "feishu_card_callback",
     operatorOpenId
   });
+
+  let dispatchWarning: string | null = null;
+  if ((parsed.decision === "approved" || parsed.decision === "approved_half") && updated) {
+    const dispatch = deps.proposalDispatcher ?? ((value: { id: string }) => dispatchApprovedProposal(value));
+    const dispatchResult = await dispatch(updated);
+    new AuditLogRepository(deps.db).write("proposals", dispatchResult.ok ? "callback dispatch sent" : "callback dispatch failed", {
+      proposalId: updated.id,
+      ownerId: member.id,
+      ...(dispatchResult.ok ? {} : { reason: dispatchResult.error })
+    });
+    if (!dispatchResult.ok) {
+      dispatchWarning = "执行器暂不可达，审批已保留，可在平台重试执行";
+    }
+  }
 
   // Re-render the SAME message so the buttons are gone for everyone looking
   // at it. The message id was backfilled at send time; the event's own
@@ -383,7 +397,11 @@ async function handleCardAction(
     }
   }
 
-  sendToast(res, "success", `${DECISION_TOAST[parsed.decision]}：提案 ${updated?.id ?? proposal.id}`);
+  sendToast(
+    res,
+    dispatchWarning ? "warning" : "success",
+    `${DECISION_TOAST[parsed.decision]}：提案 ${updated?.id ?? proposal.id}${dispatchWarning ? `；${dispatchWarning}` : ""}`
+  );
 }
 
 /**

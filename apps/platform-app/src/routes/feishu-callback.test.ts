@@ -133,6 +133,8 @@ describe("Feishu card-action callback (POST /feishu/card-callback)", () => {
   let proposal: Proposal;
   let updates: CapturedUpdate[];
   let updateResult: { ok: boolean; error?: string };
+  let dispatches: string[];
+  let dispatchResult: { ok: true; body: unknown } | { ok: false; error: string };
 
   const cardTransport: CardTransport = {
     async sendCard() {
@@ -174,6 +176,8 @@ describe("Feishu card-action callback (POST /feishu/card-callback)", () => {
     db = memoryDb();
     updates = [];
     updateResult = { ok: true };
+    dispatches = [];
+    dispatchResult = { ok: true, body: { ok: true } };
 
     const members = new MemberRepository(db);
     owner = makeMember({ id: "member_owner", email: "owner@example.com", feishuOpenId: "ou_owner" });
@@ -190,7 +194,15 @@ describe("Feishu card-action callback (POST /feishu/card-callback)", () => {
     new ProposalRepository(db).updateCardMessageId(proposal.id, "om_card_1");
     proposal = new ProposalRepository(db).getById(proposal.id) as Proposal;
 
-    server = createPlatformServer({ db, repoRoot, cardTransport });
+    server = createPlatformServer({
+      db,
+      repoRoot,
+      cardTransport,
+      proposalDispatcher: async (value) => {
+        dispatches.push(value.id);
+        return dispatchResult;
+      }
+    });
     await new Promise<void>((resolve) => {
       server.listen(0, "127.0.0.1", () => {
         baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -220,6 +232,9 @@ describe("Feishu card-action callback (POST /feishu/card-callback)", () => {
     expect(after.status).toBe("approved");
     expect(after.decidedBy).toBe("member_owner");
     expect(after.consumedAt).toBeTruthy();
+    expect(dispatches).toEqual([proposal.id]);
+    const auditPayloads = (db.prepare(`SELECT payload FROM audit_log WHERE category='proposals'`).all() as Array<{ payload: string }>).map((row) => row.payload);
+    expect(auditPayloads.join("\n")).not.toContain(proposal.approvalToken ?? "approval-token-missing");
 
     // Edited IN PLACE - the message the card was originally sent as.
     expect(updates).toHaveLength(1);
@@ -239,6 +254,7 @@ describe("Feishu card-action callback (POST /feishu/card-callback)", () => {
     const after = new ProposalRepository(db).getById(proposal.id) as Proposal;
     expect(after.status).toBe("approved_half");
     expect(after.quantity).toBe(5);
+    expect(dispatches).toEqual([proposal.id]);
   });
 
   it("a 减半批准 of a single share stays at one share, never zero", async () => {
@@ -256,6 +272,7 @@ describe("Feishu card-action callback (POST /feishu/card-callback)", () => {
     await postSigned(body);
 
     expect((new ProposalRepository(db).getById(proposal.id) as Proposal).status).toBe("rejected");
+    expect(dispatches).toHaveLength(0);
   });
 
   // ---- identity -----------------------------------------------------------
@@ -336,6 +353,7 @@ describe("Feishu card-action callback (POST /feishu/card-callback)", () => {
     const after = new ProposalRepository(db).getById(proposal.id) as Proposal;
     expect(after.status).toBe("approved");
     expect(updates).toHaveLength(1);
+    expect(dispatches).toEqual([proposal.id]);
   });
 
   it("a second, DIFFERENT decision on an already-decided proposal changes nothing", async () => {
@@ -357,6 +375,22 @@ describe("Feishu card-action callback (POST /feishu/card-callback)", () => {
     expect(toasts.filter((payload) => payload.toast.type === "success")).toHaveLength(1);
     expect(toasts.filter((payload) => payload.toast.type === "info")).toHaveLength(1);
     expect(updates).toHaveLength(1);
+    expect(dispatches).toEqual([proposal.id]);
+  });
+
+  it("keeps approval immutable and returns a warning when executor dispatch fails", async () => {
+    dispatchResult = { ok: false, error: "executor unavailable" };
+    const raw = cardActionBody(buttonCallbackValue(proposal, "批准", "ou_owner"), "ou_owner");
+
+    const response = await postSigned(raw);
+    expect(await response.json()).toEqual({
+      toast: {
+        type: "warning",
+        content: `已批准：提案 ${proposal.id}；执行器暂不可达，审批已保留，可在平台重试执行`
+      }
+    });
+    expect((new ProposalRepository(db).getById(proposal.id) as Proposal).status).toBe("approved");
+    expect(dispatches).toEqual([proposal.id]);
   });
 
   // ---- expiry -------------------------------------------------------------
