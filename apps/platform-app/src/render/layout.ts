@@ -2,9 +2,9 @@ import { formatBeijingWeekdayTime } from "./format.js";
 import { html, joinHtml, trustedHtml, type Html } from "./html.js";
 import { COLOR_SCHEME_CSS, STRUCTURAL_CSS, THEME_DARK_CSS, THEME_LIGHT_CSS } from "./tokens.js";
 
-/** The five top-level destinations, per plan Task 3 (identical set in both
+/** The top-level destinations (identical set in both
  * the desktop sidenav and the mobile bottom tab bar). */
-export type NavId = "home" | "reports" | "news" | "paper" | "strategy";
+export type NavId = "home" | "reports" | "news" | "paper" | "strategy" | "settings";
 
 /** Freshness enum for the generated-at bar's pill (plan Task 3). */
 export type Freshness = "最新" | "延迟" | "部分缺失";
@@ -131,6 +131,14 @@ const NAV_ITEMS: readonly NavItemDef[] = [
     label: "策略",
     icon: trustedHtml(
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg>'
+    )
+  },
+  {
+    id: "settings",
+    href: "/settings/watchlist",
+    label: "设置",
+    icon: trustedHtml(
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg>'
     )
   }
 ];

@@ -20,6 +20,7 @@ import { handleResearchRoute } from "./routes/research.js";
 import { handleReviewRoute, type FeishuReviewNotifier } from "./routes/review.js";
 import { handleStockRoute } from "./routes/stock.js";
 import { handleStrategyRoute } from "./routes/strategy.js";
+import { handleSettingsRoute } from "./routes/settings.js";
 
 export interface PlatformServerDeps {
   /** Trading database handle; used by identity resolution (Task 2) and the
@@ -291,6 +292,10 @@ export function createPlatformServer(deps: PlatformServerDeps): Server {
     }
 
     if (handleStrategyRoute(req, res, url, { db: deps.db, ...(deps.now ? { now: deps.now } : {}) }, nonce)) {
+      return;
+    }
+
+    if (handleSettingsRoute(req, res, url, { db: deps.db, ...(deps.now ? { now: deps.now } : {}) }, nonce)) {
       return;
     }
 

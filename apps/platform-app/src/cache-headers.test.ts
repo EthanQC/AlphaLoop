@@ -398,6 +398,13 @@ const PROBES: Probe[] = [
   { module: "routes/paper.ts", method: "GET", path: "/paper", expectStatus: 200 },
   { module: "routes/stock.ts", method: "GET", path: "/stock/AAPL.US", expectStatus: 200 },
   { module: "routes/strategy.ts", method: "GET", path: "/strategy", expectStatus: 200 },
+  { module: "routes/settings.ts", method: "GET", path: "/settings/watchlist", expectStatus: 200 },
+  { module: "routes/settings.ts", method: "GET", path: "/settings/alerts", expectStatus: 200 },
+  { module: "routes/settings.ts", method: "POST", path: "/settings/watchlist/add", anonymous: true, expectStatus: 401 },
+  { module: "routes/settings.ts", method: "POST", path: "/settings/watchlist/pause", anonymous: true, expectStatus: 401 },
+  { module: "routes/settings.ts", method: "POST", path: "/settings/watchlist/resume", anonymous: true, expectStatus: 401 },
+  { module: "routes/settings.ts", method: "POST", path: "/settings/watchlist/remove", anonymous: true, expectStatus: 401 },
+  { module: "routes/settings.ts", method: "POST", path: "/settings/alerts/create", anonymous: true, expectStatus: 401 },
   { module: "routes/member-card.ts", method: "GET", path: `/member/${OTHER_MEMBER_ID}`, expectStatus: 404 },
   // The v7 migration sentinel member-card.ts 404s before it even looks the id
   // up. Found by the strengthened enumeration (G4-a): the module special-cases
