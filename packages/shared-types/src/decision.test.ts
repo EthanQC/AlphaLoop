@@ -119,4 +119,17 @@ describe("owner decision repositories", () => {
     expect(db.prepare("SELECT COUNT(*) AS count FROM decision_briefs").get()).toEqual({ count: 1 });
     expect(db.prepare("SELECT COUNT(*) AS count FROM decision_brief_items").get()).toEqual({ count: 0 });
   });
+
+  it("records delivery lifecycle rows and detects a prior sent card", async () => {
+    const { DecisionBriefRepository } = await import("./decision.js");
+    const db = seededDb();
+    const repo = new DecisionBriefRepository(db);
+
+    repo.recordDelivery({ briefId: "brief_a", ownerId: "member_a", marketDate: "2026-08-25", status: "generated", createdAt: "2026-08-25T12:00:00.000Z" });
+    expect(repo.wasSent("member_a", "2026-08-25")).toBe(false);
+    repo.recordDelivery({ briefId: "brief_a", ownerId: "member_a", marketDate: "2026-08-25", status: "sent", messageId: "om_1", createdAt: "2026-08-25T12:00:01.000Z" });
+
+    expect(repo.wasSent("member_a", "2026-08-25")).toBe(true);
+    expect(repo.listDeliveries("member_a", "2026-08-25").map((entry) => entry.status)).toEqual(["generated", "sent"]);
+  });
 });

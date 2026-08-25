@@ -1307,6 +1307,21 @@ const MIGRATIONS: MigrationStep[] = [
       );
       CREATE INDEX IF NOT EXISTS decision_brief_items_brief_idx
         ON decision_brief_items(brief_id, kind, rank);
+
+      CREATE TABLE IF NOT EXISTS decision_brief_deliveries (
+        id TEXT PRIMARY KEY,
+        brief_id TEXT NOT NULL,
+        owner_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        market_date TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('generated','sent','skipped','failed')),
+        message_id TEXT,
+        reason TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS decision_brief_deliveries_owner_date_idx
+        ON decision_brief_deliveries(owner_id, market_date, created_at DESC);
+      CREATE INDEX IF NOT EXISTS decision_brief_deliveries_failure_idx
+        ON decision_brief_deliveries(status, created_at DESC);
     `);
   }
 ];

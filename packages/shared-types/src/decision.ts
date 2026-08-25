@@ -1,9 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { createId } from "./domain.js";
+
 export type DecisionDirection = "bullish" | "bearish" | "mixed" | "unclear";
 export type DecisionConfidence = "low" | "medium" | "high";
 export type DecisionBriefStatus = "action" | "watch" | "quiet";
 export type DecisionBriefItemKind = "event" | "risk" | "todo";
+export type DecisionBriefDeliveryStatus = "generated" | "sent" | "skipped" | "failed";
 
 export interface NewsDecisionEvaluationInput {
   eventId: string;
@@ -51,6 +54,17 @@ export interface DecisionBriefInput {
 }
 
 export interface DecisionBrief extends DecisionBriefInput {}
+
+export interface DecisionBriefDelivery {
+  id: string;
+  briefId: string;
+  ownerId: string;
+  marketDate: string;
+  status: DecisionBriefDeliveryStatus;
+  messageId?: string;
+  reason?: string;
+  createdAt: string;
+}
 
 function parseJson<T>(raw: unknown, fallback: T): T {
   try {
@@ -239,5 +253,51 @@ export class DecisionBriefRepository {
       createdAt: String(row.created_at),
       items: items.map(mapBriefItem)
     };
+  }
+
+  recordDelivery(input: Omit<DecisionBriefDelivery, "id">): DecisionBriefDelivery {
+    const delivery: DecisionBriefDelivery = { id: createId("decision_delivery"), ...input };
+    this.db.prepare(`
+      INSERT INTO decision_brief_deliveries
+        (id, brief_id, owner_id, market_date, status, message_id, reason, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      delivery.id,
+      delivery.briefId,
+      delivery.ownerId,
+      delivery.marketDate,
+      delivery.status,
+      delivery.messageId ?? null,
+      delivery.reason ?? null,
+      delivery.createdAt
+    );
+    return delivery;
+  }
+
+  wasSent(ownerId: string, marketDate: string): boolean {
+    const row = this.db.prepare(`
+      SELECT 1 AS value FROM decision_brief_deliveries
+      WHERE owner_id = ? AND market_date = ? AND status = 'sent'
+      LIMIT 1
+    `).get(ownerId, marketDate) as { value?: unknown } | undefined;
+    return row?.value === 1;
+  }
+
+  listDeliveries(ownerId: string, marketDate: string): DecisionBriefDelivery[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM decision_brief_deliveries
+      WHERE owner_id = ? AND market_date = ?
+      ORDER BY rowid ASC
+    `).all(ownerId, marketDate) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      id: String(row.id),
+      briefId: String(row.brief_id),
+      ownerId: String(row.owner_id),
+      marketDate: String(row.market_date),
+      status: String(row.status) as DecisionBriefDeliveryStatus,
+      ...(row.message_id === null || row.message_id === undefined ? {} : { messageId: String(row.message_id) }),
+      ...(row.reason === null || row.reason === undefined ? {} : { reason: String(row.reason) }),
+      createdAt: String(row.created_at)
+    }));
   }
 }

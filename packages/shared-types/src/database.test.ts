@@ -129,6 +129,7 @@ describe("v21 owner-scoped decision schema", () => {
     expect(names).toContain("news_decision_evaluations");
     expect(names).toContain("decision_briefs");
     expect(names).toContain("decision_brief_items");
+    expect(names).toContain("decision_brief_deliveries");
   });
 });
 

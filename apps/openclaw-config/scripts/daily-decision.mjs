@@ -4,9 +4,12 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  DecisionBriefRepository,
+  composeDecisionBriefCard,
   loadLocalEnv,
   openTradingDatabase,
-  resolveRuntimePaths
+  resolveRuntimePaths,
+  sendInteractiveCard
 } from "../../../packages/shared-types/dist/index.js";
 import { buildDecisionBrief, persistDecisionBrief } from "./decision-brief.mjs";
 import { currentUsEasternTradingDay, isDecisionBriefSlot } from "./trading-schedule.mjs";
@@ -90,7 +93,8 @@ function latestNewsTime(db) {
  * @param {{
  * db:import("node:sqlite").DatabaseSync,
  * now?:Date,
- * refreshFacts:()=>Promise<{sourceHealth?:Record<string,unknown>,degradedReasons?:string[]}>
+ * refreshFacts:()=>Promise<{sourceHealth?:Record<string,unknown>,degradedReasons?:string[]}>,
+ * deliverCard?:(input:{ownerId:string,openId:string,brief:Record<string,any>,card:Record<string,any>})=>Promise<{ok:boolean,messageId?:string,error?:string}>
  * }} options
  */
 export async function runDailyDecision(options) {
@@ -102,11 +106,16 @@ export async function runDailyDecision(options) {
   const refresh = await options.refreshFacts();
   const marketDate = currentUsEasternTradingDay(now);
   const members = options.db.prepare(`
-    SELECT id FROM members
+    SELECT id, feishu_open_id FROM members
     WHERE status = 'active' AND id <> '__legacy_system__'
     ORDER BY id
   `).all();
   const owners = [];
+  let deliveryFailed = false;
+  const deliveryRepository = new DecisionBriefRepository(options.db);
+  const deliverCard = options.deliverCard ?? (async ({ openId, card }) => (
+    sendInteractiveCard(card, { openId })
+  ));
   for (const member of members) {
     const ownerId = String(member.id);
     const brief = buildDecisionBrief({
@@ -121,9 +130,72 @@ export async function runDailyDecision(options) {
       todos: loadOwnerTodos(options.db, ownerId)
     });
     const persisted = persistDecisionBrief(options.db, brief);
-    owners.push({ ownerId, status: persisted.status, itemCount: persisted.items.length });
+    if (!persisted) {
+      throw new Error(`决策简报持久化后无法回读：${ownerId}/${marketDate}`);
+    }
+    const baseDelivery = {
+      briefId: persisted.id,
+      ownerId,
+      marketDate
+    };
+    deliveryRepository.recordDelivery({
+      ...baseDelivery,
+      status: "generated",
+      createdAt: now.toISOString()
+    });
+
+    if (deliveryRepository.wasSent(ownerId, marketDate)) {
+      deliveryRepository.recordDelivery({
+        ...baseDelivery,
+        status: "skipped",
+        reason: "already-sent",
+        createdAt: new Date(now.getTime() + 1).toISOString()
+      });
+      owners.push({ ownerId, status: persisted.status, itemCount: persisted.items.length, delivery: "skipped" });
+      continue;
+    }
+
+    const openId = member.feishu_open_id ? String(member.feishu_open_id).trim() : "";
+    if (!openId) {
+      const reason = "member has no feishu_open_id";
+      deliveryRepository.recordDelivery({
+        ...baseDelivery,
+        status: "skipped",
+        reason,
+        createdAt: new Date(now.getTime() + 1).toISOString()
+      });
+      owners.push({ ownerId, status: persisted.status, itemCount: persisted.items.length, delivery: "skipped", deliveryReason: reason });
+      continue;
+    }
+
+    const card = composeDecisionBriefCard(persisted, process.env.PLATFORM_PUBLIC_BASE_URL);
+    let delivery;
+    try {
+      delivery = await deliverCard({ ownerId, openId, brief: persisted, card });
+    } catch (error) {
+      delivery = { ok: false, error: String(error?.message ?? error) };
+    }
+    if (delivery.ok) {
+      deliveryRepository.recordDelivery({
+        ...baseDelivery,
+        status: "sent",
+        ...(delivery.messageId ? { messageId: delivery.messageId } : {}),
+        createdAt: new Date(now.getTime() + 1).toISOString()
+      });
+      owners.push({ ownerId, status: persisted.status, itemCount: persisted.items.length, delivery: "sent" });
+    } else {
+      const reason = String(delivery.error ?? "Feishu decision card send failed");
+      deliveryRepository.recordDelivery({
+        ...baseDelivery,
+        status: "failed",
+        reason,
+        createdAt: new Date(now.getTime() + 1).toISOString()
+      });
+      deliveryFailed = true;
+      owners.push({ ownerId, status: persisted.status, itemCount: persisted.items.length, delivery: "failed", deliveryReason: reason });
+    }
   }
-  return { ok: true, marketDate, owners };
+  return { ok: !deliveryFailed, marketDate, owners };
 }
 
 function refreshFactsWithScheduledReport(repoRoot, marketDate) {
@@ -158,6 +230,9 @@ if (isMainModule) {
       refreshFacts: async () => refreshFactsWithScheduledReport(repoRoot, currentUsEasternTradingDay(now))
     });
     console.log(JSON.stringify(result));
+    if (!result.ok) {
+      process.exitCode = 1;
+    }
   } finally {
     db.close();
   }

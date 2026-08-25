@@ -19,6 +19,12 @@
 
 const BASE_URL_ENV = "PLATFORM_PUBLIC_BASE_URL";
 
+/** Absolute link to the platform's Today surface, or null when unavailable. */
+export function buildTodayDeepLink(baseUrl = process.env[BASE_URL_ENV]): string | null {
+  const base = normalizeBaseUrl(baseUrl);
+  return base ? `${base}/` : null;
+}
+
 /**
  * Every platform page that can be linked to from outside the platform.
  * `personal-*` are the owner-only variants of the report reading pages.
