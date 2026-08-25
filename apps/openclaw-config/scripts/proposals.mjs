@@ -35,6 +35,7 @@ import { loadLatestSnapshotForOwner } from "./market-alerts-store.mjs";
 import { composeDecisionUpdate, composeProposalCard, deliverProposalCard } from "./proposal-cards.mjs";
 import { computeExposure } from "./portfolio-exposure.mjs";
 import { normalizeSymbol } from "./report-data.mjs";
+import { dispatchApprovedProposal } from "../../platform-app/dist/data/broker-executor-client.js";
 
 const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 // 2026-07-30, found on the FIRST live run of the approval loop: this was the
@@ -209,44 +210,19 @@ function computeBudgetPreview(db, ownerId, draft) {
 // the shared secret travels ONLY via the `X-AlphaLoop-Broker-Secret` header
 // (never in the body - the executor does not read a body-level secret, and
 // this call no longer sends one) and the executor now builds the ticket
-// itself from the proposal row it looks up server-side by proposalId; the
-// symbol/side/quantity/limitPrice fields below are sent for
-// operator-visible logging/debugging only - the executor does not trust or
-// read them (money-path fields come only from its own proposals-table
-// lookup). An unreachable executor (ECONNREFUSED, DNS failure, non-2xx
+// itself from the proposal row it looks up server-side by proposalId. The
+// shared dispatcher therefore sends only that id; money-path fields come
+// only from the executor's own proposals-table lookup. An unreachable executor (ECONNREFUSED, DNS failure, non-2xx
 // response) is NOT escalated to a thrown error: the caller (runDecision)
 // turns a `{ok:false}` here into a warning while the proposal stays approved
 // - see that function's own doc comment for the no-rollback rationale.
 async function submitToExecutor(proposal, options = {}) {
   const executorUrl = options.executorUrl ?? process.env.BROKER_EXECUTOR_URL ?? "http://127.0.0.1:4312";
   const sharedSecret = process.env.BROKER_EXECUTOR_SHARED_SECRET ?? "";
-
-  try {
-    const response = await fetch(`${executorUrl}/v1/tickets`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "X-AlphaLoop-Broker-Secret": sharedSecret
-      },
-      body: JSON.stringify({
-        proposalId: proposal.id,
-        ownerId: proposal.ownerId,
-        symbol: proposal.symbol,
-        side: proposal.side,
-        quantity: proposal.quantity,
-        ...(proposal.limitPrice !== undefined ? { limitPrice: proposal.limitPrice } : {})
-      })
-    });
-
-    const body = await response.json().catch(() => null);
-    if (!response.ok) {
-      const reason = body && typeof body.error === "string" ? body.error : `HTTP ${response.status}`;
-      return { ok: false, error: `执行器拒绝：${reason}` };
-    }
-    return { ok: true, body };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
-  }
+  return dispatchApprovedProposal(proposal, {
+    baseUrl: executorUrl,
+    sharedSecret
+  });
 }
 
 /**
