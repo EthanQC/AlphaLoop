@@ -48,6 +48,9 @@ const RECOMMENDED_SECRET_LENGTH = 32;
 
 const SESSION_TOKEN_VERSION = "v1";
 
+// CSRF tokens intentionally reuse PLATFORM_SESSION_SECRET so rotating the
+// browser-session key invalidates outstanding write forms at the same time.
+
 let warnedMissingSecret = false;
 
 /** Test seam: clears the warn-once latch so a test can assert the warning. */
