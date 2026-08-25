@@ -60,6 +60,13 @@ describe("renderMarkdown: block structure", () => {
     const out = bodyOf("```\n遗漏了收尾的代码块\n");
     expect(out).toContain("<pre><code>遗漏了收尾的代码块</code></pre>");
   });
+
+  it("can render H2 evidence sections as native details without hiding source links from no-JS readers", () => {
+    const out = renderMarkdown("# 标题\n\n## 风险证据\n\n详见[原文](https://example.com/evidence)。\n", { sectionDetails: true });
+    expect(out.html.__html).toContain('<details class="report-section"><summary id="风险证据">风险证据</summary><div class="report-section-body">');
+    expect(out.html.__html).toContain('<a href="https://example.com/evidence"');
+    expect(out.html.__html).toContain("</div></details>");
+  });
 });
 
 describe("renderMarkdown: inline formatting", () => {

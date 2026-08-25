@@ -34,6 +34,10 @@ export interface MarkdownRenderResult {
   sources: MarkdownSourceLink[];
 }
 
+export interface MarkdownRenderOptions {
+  sectionDetails?: boolean;
+}
+
 // Task 20 (2026-07-28 spec-drift plan): was `#{1,3}`. The report's calendar
 // section is now `### 宏观与财报日历` over `#### 宏观日历` / `#### 财报日历`, and
 // a level-4 line does not match `#{1,3}\s` at all (the 4th character is `#`,
@@ -152,7 +156,7 @@ function renderList(tag: "ul" | "ol", items: readonly Html[]): Html {
   return tag === "ul" ? html`<ul>${inner}</ul>` : html`<ol>${inner}</ol>`;
 }
 
-export function renderMarkdown(md: string): MarkdownRenderResult {
+export function renderMarkdown(md: string, options: MarkdownRenderOptions = {}): MarkdownRenderResult {
   const toc: MarkdownTocEntry[] = [];
   const sources: MarkdownSourceLink[] = [];
   const slugSeen = new Map<string, number>();
@@ -163,6 +167,14 @@ export function renderMarkdown(md: string): MarkdownRenderResult {
   let tableRows: Html[] | null = null;
   let inCodeBlock = false;
   let codeLines: string[] = [];
+  let detailsOpen = false;
+
+  const closeDetails = (): void => {
+    if (detailsOpen) {
+      blocks.push(trustedHtml("</div></details>"));
+      detailsOpen = false;
+    }
+  };
 
   const closeList = (): void => {
     if (listTag && listItems.length > 0) {
@@ -255,8 +267,15 @@ export function renderMarkdown(md: string): MarkdownRenderResult {
       if (level === 2) {
         const id = slugifyHeading(text, slugSeen);
         toc.push({ id, text, level });
-        blocks.push(html`<h2 id="${id}">${displayHtml}</h2>`);
+        if (options.sectionDetails) {
+          closeDetails();
+          blocks.push(html`<details class="report-section"><summary id="${id}">${displayHtml}</summary><div class="report-section-body">`);
+          detailsOpen = true;
+        } else {
+          blocks.push(html`<h2 id="${id}">${displayHtml}</h2>`);
+        }
       } else if (level === 1) {
+        closeDetails();
         blocks.push(html`<h1>${displayHtml}</h1>`);
       } else if (level === 4) {
         blocks.push(html`<h4>${displayHtml}</h4>`);
@@ -299,6 +318,7 @@ export function renderMarkdown(md: string): MarkdownRenderResult {
       blocks.push(html`<pre><code>${codeLines.join("\n")}</code></pre>`);
     }
   }
+  closeDetails();
 
   return { html: joinHtml(blocks), toc, sources };
 }

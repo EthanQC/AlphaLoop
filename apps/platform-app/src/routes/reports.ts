@@ -71,7 +71,7 @@ import { ResearchTaskRepository, methodNotAllowed, type Member, type ResearchTas
 import { loadOwnerReviews, type TypedMonthlyReview } from "../data/monthly-review.js";
 import { loadOwnTheses } from "../data/strategy.js";
 import { renderUnauthorizedPage, resolveIdentity } from "../identity.js";
-import { CONFIDENCE_LABELS, parseConclusionBox } from "../reports/conclusion-box.js";
+import { CONFIDENCE_LABELS, parseConclusionBox, parseReportConclusionBox } from "../reports/conclusion-box.js";
 import { renderMarkdown, type MarkdownRenderResult } from "../reports/markdown.js";
 import {
   compareThesesWithReport,
@@ -735,11 +735,20 @@ function countConclusionBoxes(md: string): number {
  */
 function renderSummaryLead(entry: ReportIndexEntry, rawMd: string): Html {
   const boxCount = countConclusionBoxes(rawMd);
-  const box = boxCount === 1 ? parseConclusionBox(rawMd) : null;
+  const reportBox = boxCount === 1 && (entry.type === "daily" || entry.type === "weekly")
+    ? parseReportConclusionBox(rawMd)
+    : null;
+  const box = boxCount === 1 && entry.type === "stock-analysis" ? parseConclusionBox(rawMd) : null;
+
+  if (reportBox) {
+    return html`<p style="font-size:16px;line-height:1.75">${reportBox.coreConclusion}</p>
+      <p style="margin-top:6px;font-size:15px;color:var(--sub)">置信度 ${CONFIDENCE_LABELS[reportBox.confidence]} · 截至 ${reportBox.asOf}</p>
+      <p style="margin-top:4px;font-size:15px;color:var(--sub)">依据：${reportBox.basis}</p>`;
+  }
 
   if (box) {
-    return html`<p style="font-size:13.5px;line-height:1.7">${box.coreConclusion}</p>
-      <p style="margin-top:6px;font-size:12px;color:var(--sub)">置信度 ${CONFIDENCE_LABELS[box.confidence]} · 复盘触发：${box.reviewTrigger}</p>`;
+    return html`<p style="font-size:16px;line-height:1.75">${box.coreConclusion}</p>
+      <p style="margin-top:6px;font-size:15px;color:var(--sub)">置信度 ${CONFIDENCE_LABELS[box.confidence]} · 复盘触发：${box.reviewTrigger}</p>`;
   }
 
   const note =
@@ -751,8 +760,8 @@ function renderSummaryLead(entry: ReportIndexEntry, rawMd: string): Html {
           ? "旧版格式报告：没有结论框，也没有置信度分档。"
           : "该报告未提供结论框。";
 
-  return html`<p style="font-size:13.5px;line-height:1.7">${extractFirstParagraph(rawMd)}</p>
-    <p style="margin-top:6px;font-size:12px;color:var(--sub)">${note}</p>`;
+  return html`<p style="font-size:16px;line-height:1.75">${extractFirstParagraph(rawMd)}</p>
+    <p style="margin-top:6px;font-size:15px;color:var(--sub)">${note}</p>`;
 }
 
 /** Heuristic "first paragraph" extraction for the summary card: the first
@@ -791,12 +800,18 @@ function extractFirstParagraph(md: string): string {
  * `.report-body` block - exported rather than copied so the two pages'
  * typography stays one definition. */
 export const REPORT_BODY_STYLE = trustedHtml(`<style>
-.report-body h1{font-size:20px;margin:18px 0 10px}
-.report-body h2{font-size:16px;margin:20px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--line)}
-.report-body h3{font-size:14px;margin:14px 0 6px}
-.report-body p{margin:8px 0;font-size:13.5px;line-height:1.7}
+.report-body{font-size:15px;line-height:1.75}
+.report-body h1{font-size:26px;line-height:1.35;margin:20px 0 12px}
+.report-body h2{font-size:20px;line-height:1.4;margin:22px 0 10px;padding-bottom:5px;border-bottom:1px solid var(--line)}
+.report-body h3{font-size:17px;line-height:1.5;margin:16px 0 7px}
+.report-body h4{font-size:15px;line-height:1.5;margin:14px 0 6px}
+.report-body p{margin:10px 0;font-size:15px;line-height:1.75}
 .report-body ul,.report-body ol{margin:8px 0 10px 20px}
-.report-body li{margin:4px 0}
+.report-body li{margin:6px 0;font-size:15px;line-height:1.7}
+.report-section{border-top:1px solid var(--line);padding:4px 0}
+.report-section summary{cursor:pointer;font-size:20px;font-weight:700;line-height:1.4;padding:12px 0;color:var(--ink)}
+.report-section summary::marker{color:var(--accent)}
+.report-section-body{padding:0 2px 12px}
 .report-body .table-scroll{overflow-x:auto;margin:10px 0 14px;-webkit-overflow-scrolling:touch}
 .report-body .table-scroll:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .report-body table{border-collapse:collapse;width:100%;min-width:max-content;margin:0;font-size:12.5px}
@@ -1155,7 +1170,7 @@ function renderReadingPage(
   }
 
   const rawMd = readFileSync(entry.mdPath, "utf8");
-  const rendered = renderMarkdown(rawMd);
+  const rendered = renderMarkdown(rawMd, { sectionDetails: true });
   const freshness: Freshness = entry.date === formatBeijingDate(now) ? "最新" : "延迟";
 
   const page = renderPage({

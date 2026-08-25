@@ -123,4 +123,12 @@ describe("STRUCTURAL_CSS", () => {
     expect(STRUCTURAL_CSS).not.toContain('--up:#12805C');
     expect(STRUCTURAL_CSS).not.toContain('--up:#34D399');
   });
+
+  it("defines readable report typography without a smaller mobile override", () => {
+    expect(STRUCTURAL_CSS).toContain(".report h1{font-size:26px");
+    expect(STRUCTURAL_CSS).toContain(".report h2{font-size:20px");
+    expect(STRUCTURAL_CSS).toContain(".report h3{font-size:17px");
+    expect(STRUCTURAL_CSS).toContain(".report p{font-size:15px");
+    expect(STRUCTURAL_CSS).not.toMatch(/@media[^}]+\.report p\{[^}]*font-size:(?:1[0-4]|\d)px/su);
+  });
 });

@@ -449,7 +449,7 @@ describe("reports routes", () => {
 
       expect(body).toContain("窗口内的摘要首段文本。"); // summary card
       expect(body).toContain('href="#今日结论"'); // TOC anchor
-      expect(body).toContain('<h2 id="今日结论">今日结论</h2>'); // body heading with matching id
+      expect(body).toContain('<summary id="今日结论">今日结论</summary>'); // native details heading with matching id
       expect(body).toContain(
         '<a href="https://example.com/source" rel="noreferrer" target="_blank">原文</a>'
       ); // sources list entry
@@ -507,17 +507,14 @@ describe("reports routes", () => {
           "",
           "- 事件：X。",
           "",
-          // Bullet shape copied from a REAL rendered box (reports/
-          // stock-analysis/2026-07-27.md on the deployed machine); the
-          // parser's own contract test lives in reports/conclusion-box.test.ts
-          // against the shared fixture.
+          // Whole-report conclusion shape: daily/weekly use 依据 + 截至,
+          // never the stock-only value range / price position fields.
           "### 结论框",
           "",
           "- 核心结论：科技股短期偏强，仓位不动。",
           "- 置信度：中",
-          "- 合理价值区间：380.00–420.00 美元（依据：近20日支撑位与阻力位）",
-          "- 当前价格位置：现价 400.00 美元，位于合理区间内（380.00–420.00 美元）",
-          "- 复盘触发：跌破 380.00 美元需重新评估（复盘日期：2026-08-01）"
+          "- 依据：持仓风险稳定；宏观事件无新增动作",
+          "- 截至：2026-07-14 20:00（北京时间）"
         ].join("\n")
       );
 
@@ -529,6 +526,7 @@ describe("reports routes", () => {
 
       expect(summary).toContain("科技股短期偏强，仓位不动。");
       expect(summary).toContain("置信度 中");
+      expect(summary).toContain("截至 2026-07-14 20:00（北京时间）");
       expect(summary).not.toContain("无关紧要的首段。");
       expect(body).not.toContain("该报告未提供结论框");
       expect(body).not.toContain("旧格式");
