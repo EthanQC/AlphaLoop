@@ -115,6 +115,23 @@ describe("versioned migrations", () => {
   });
 });
 
+describe("v21 owner-scoped decision schema", () => {
+  it("creates personalized evaluations and one atomic brief per owner and market date", () => {
+    const db = memoryDb();
+    migrate(db);
+
+    expect(SCHEMA_VERSION).toBe(21);
+
+    const tables = db
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
+      .all() as Array<{ name: string }>;
+    const names = tables.map((row) => row.name);
+    expect(names).toContain("news_decision_evaluations");
+    expect(names).toContain("decision_briefs");
+    expect(names).toContain("decision_brief_items");
+  });
+});
+
 function makeMember(overrides: Partial<Member> = {}): Member {
   return {
     id: "mem_1",

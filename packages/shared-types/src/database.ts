@@ -83,7 +83,7 @@ export function normalizeSymbol(value: unknown): string {
   return symbol;
 }
 
-export const SCHEMA_VERSION = 20;
+export const SCHEMA_VERSION = 21;
 
 export function getSchemaVersion(db: DatabaseSync): number {
   const row = db.prepare("PRAGMA user_version").get() as { user_version: number };
@@ -1248,6 +1248,65 @@ const MIGRATIONS: MigrationStep[] = [
         ON official_paper_order_lifecycle(owner_id, lifecycle_stage, submitted_at);
       CREATE UNIQUE INDEX official_paper_order_lifecycle_legacy_external_idx
         ON official_paper_order_lifecycle(external_order_id) WHERE owner_id IS NULL;
+    `);
+  },
+  (db) => {
+    // v21: shared news remains immutable circle evidence. These rows add the
+    // owner-scoped decision layer and one structured daily brief per member.
+    // Evaluation rows are deliberately retained even below the display
+    // threshold so a later audit can explain why an event was archived.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS news_decision_evaluations (
+        event_id TEXT NOT NULL REFERENCES news_events(id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        relevance_score INTEGER NOT NULL CHECK(relevance_score BETWEEN 0 AND 100),
+        materiality_score INTEGER NOT NULL CHECK(materiality_score BETWEEN 0 AND 100),
+        direction TEXT NOT NULL CHECK(direction IN ('bullish','bearish','mixed','unclear')),
+        confidence TEXT NOT NULL CHECK(confidence IN ('low','medium','high')),
+        affected_symbols TEXT NOT NULL DEFAULT '[]',
+        matched_reasons TEXT NOT NULL DEFAULT '[]',
+        why_shown TEXT NOT NULL DEFAULT '',
+        decision_hint TEXT NOT NULL CHECK(decision_hint IN ('action','watch','quiet')),
+        engine_version TEXT NOT NULL,
+        evaluated_at TEXT NOT NULL,
+        PRIMARY KEY(event_id, owner_id)
+      );
+      CREATE INDEX IF NOT EXISTS news_decision_owner_rank_idx
+        ON news_decision_evaluations(owner_id, relevance_score DESC, materiality_score DESC, evaluated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS decision_briefs (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        market_date TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('action','watch','quiet')),
+        headline TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        confidence TEXT NOT NULL CHECK(confidence IN ('low','medium','high')),
+        data_as_of TEXT,
+        source_health_json TEXT NOT NULL DEFAULT '{}',
+        degraded_reasons_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        UNIQUE(owner_id, market_date)
+      );
+      CREATE INDEX IF NOT EXISTS decision_briefs_owner_time_idx
+        ON decision_briefs(owner_id, market_date DESC, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS decision_brief_items (
+        id TEXT PRIMARY KEY,
+        brief_id TEXT NOT NULL REFERENCES decision_briefs(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK(kind IN ('event','risk','todo')),
+        rank INTEGER NOT NULL CHECK(rank >= 0),
+        title TEXT NOT NULL,
+        why_shown TEXT NOT NULL DEFAULT '',
+        affected_symbols_json TEXT NOT NULL DEFAULT '[]',
+        direction TEXT CHECK(direction IS NULL OR direction IN ('bullish','bearish','mixed','unclear')),
+        confidence TEXT NOT NULL CHECK(confidence IN ('low','medium','high')),
+        action_hint TEXT NOT NULL DEFAULT '',
+        evidence_refs_json TEXT NOT NULL DEFAULT '[]',
+        UNIQUE(brief_id, kind, rank)
+      );
+      CREATE INDEX IF NOT EXISTS decision_brief_items_brief_idx
+        ON decision_brief_items(brief_id, kind, rank);
     `);
   }
 ];

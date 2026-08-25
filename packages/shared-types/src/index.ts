@@ -1,6 +1,7 @@
 export * from "./card-actions.js";
 export * from "./database.js";
 export * from "./deep-links.js";
+export * from "./decision.js";
 export * from "./domain.js";
 export * from "./http.js";
 export * from "./notifications.js";
