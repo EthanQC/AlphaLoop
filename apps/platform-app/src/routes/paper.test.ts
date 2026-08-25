@@ -244,6 +244,9 @@ describe("paper route (GET /paper)", () => {
     expect(body).toContain("成员乙");
     expect(body).not.toContain("Legacy System (migration placeholder)");
     expect(body).not.toContain("__legacy_system__@alphaloop.invalid");
+    expect(body).toContain("成员对比（可选）");
+    expect(body).toContain("<details>");
+    expect(body).not.toContain("<details open>");
   });
 
   it("viewing another member with show_performance=1 shows their real KPI data", async () => {
@@ -318,6 +321,7 @@ describe("paper route (GET /paper)", () => {
     const body = await response.text();
 
     expect(body).toContain("净值曲线对比");
+    expect(body).toContain("<details open>");
     expect(body).toContain("乙");
     expect(body).toMatch(/<polyline[\s\S]*<polyline/u); // two polylines = two curves
   });

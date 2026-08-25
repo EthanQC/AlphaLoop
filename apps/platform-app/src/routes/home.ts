@@ -391,7 +391,7 @@ function renderStartResearchBlock(recentResearch: ReadonlyArray<ResearchTask>): 
         <button class="btn primary" type="submit" style="flex:none;padding:9px 18px">开始研究</button>
       </div>
     </form>
-    <p class="ask-hint">每日最多 10 次，操作类请求（改规则/下单等）请走飞书</p>
+    <p class="ask-hint">每日最多 10 次；改提醒去<a href="/settings/alerts">设置</a>，改策略去<a href="/strategy">策略</a>，模拟盘提案去<a href="/paper">模拟盘</a></p>
     ${renderRecentResearchEntry(recentResearch)}
   </section>`;
 }
@@ -486,7 +486,7 @@ function renderPaperOverviewBlock(
     </div>
     ${renderNetAssetsSparkline(series)}
     ${renderDegradedNote(snapshot)}
-    <p style="margin-top:8px"><a href="/paper" style="color:var(--accent);font-size:12px">净值曲线与提案成交对比 →</a></p>
+    <p style="margin-top:8px"><a href="/paper" style="color:var(--accent);font-size:12px">查看我的模拟盘详情 →</a></p>
   </section>`;
 }
 
@@ -509,7 +509,7 @@ function renderTodoBlock(proposals: ProposalRow[]): Html {
       ? joinHtml(proposals.map(renderProposalRow))
       : renderEmptyState(
           "当前没有等你审批的提案。",
-          "现在提案只有一条产生路径：在飞书里说一句「给我出一条 NVDA 的提案」。收盘后自动出提案还没接上，所以这里空着不代表系统判断「今天不该动」。提出后审批卡会发到你的飞书单聊，24 小时无操作自动作废。"
+          "可以在模拟盘页创建待审批提案，也可以在飞书里提出。这里空着只表示当前没有待处理项，不代表系统判断「今天不该动」。审批卡会发到你的飞书单聊，24 小时无操作自动作废。"
         );
   return html`<section class="card dt-w2">
     <h2>我的待办</h2>

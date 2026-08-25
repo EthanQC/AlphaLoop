@@ -250,7 +250,7 @@ function renderProfileForm(subject: Member): Html {
 
 function renderSavedNotice(): Html {
   return html`<section class="card w2 dt-w4" role="status" aria-label="名片已更新">
-    <p style="font-size:13px;color:var(--ink);margin:0">名片已更新。风险/标的偏好标签与战绩开关立即对圈内成员生效；关闭战绩后首页的「对比」入口也会同步置灰。</p>
+    <p style="font-size:13px;color:var(--ink);margin:0">名片已更新。风险/标的偏好标签与战绩开关立即对圈内成员生效；关闭战绩后，其他成员在模拟盘页也无法读取或对比你的净值。</p>
   </section>`;
 }
 
@@ -297,7 +297,7 @@ function renderPerformanceSection(view: PerformanceView): Html {
       <h2>模拟盘战绩</h2>
       ${renderEmptyState(
         "这位成员没有公开自己的模拟盘战绩。",
-        "战绩展示由本人在自己的名片上开关，默认对圈内成员展示；关闭后首页的「对比」入口也会同步置灰。这不是数据缺失。"
+        "战绩是否展示由本人在自己的名片上控制；关闭后其他成员在模拟盘页无法读取或对比其净值。这不是数据缺失。"
       )}
     </section>`;
   }

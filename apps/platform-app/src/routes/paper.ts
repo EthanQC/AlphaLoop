@@ -323,11 +323,14 @@ function renderMemberChip(member: Member, active: boolean, isViewer: boolean): H
   </span>`;
 }
 
-function renderMemberSwitcherCard(members: Member[], viewedId: string, viewerId: string): Html {
+function renderMemberSwitcherCard(members: Member[], viewedId: string, viewerId: string, expanded = false): Html {
   const chips = joinHtml(members.map((m) => renderMemberChip(m, m.id === viewedId, m.id === viewerId)));
   return html`<section class="card w2 dt-w4">
-    <h2>成员</h2>
-    <div>${chips}</div>
+    <details${expanded ? " open" : ""}>
+      <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--sub)">成员对比（可选）</summary>
+      <p style="font-size:11.5px;color:var(--sub);margin:8px 0">默认只看自己的账户；这里是次要的自愿公开对比入口。</p>
+      <div>${chips}</div>
+    </details>
   </section>`;
 }
 
@@ -1207,7 +1210,7 @@ function renderPaperPage(
       otherHidden: Boolean(other) && !otherVisible
     });
 
-    bodyHtml = html`<div class="bento">${renderMemberSwitcherCard(members, viewer.id, viewer.id)}</div>
+    bodyHtml = html`<div class="bento">${renderMemberSwitcherCard(members, viewer.id, viewer.id, true)}</div>
       <div class="bento" style="margin-top:10px">${proposalDraftCard}</div>
       <div class="bento" style="margin-top:10px">${renderKpiRowCard(self.kpis)}</div>
       <div class="bento" style="margin-top:10px">${curveCard}${renderDailyMoveBarsCard(self.dailyMoves, now)}</div>
@@ -1228,7 +1231,7 @@ function renderPaperPage(
         <div class="bento" style="margin-top:10px">${renderPositionDonutCard(data.snapshot)}${proposalsCard}</div>`
       : html`<div class="bento" style="margin-top:10px">${renderHiddenPerformanceCard(viewed)}</div>`;
 
-    bodyHtml = html`<div class="bento">${renderMemberSwitcherCard(members, viewed.id, viewer.id)}</div>
+    bodyHtml = html`<div class="bento">${renderMemberSwitcherCard(members, viewed.id, viewer.id, viewed.id !== viewer.id)}</div>
       ${showsOwnAccount ? html`<div class="bento" style="margin-top:10px">${proposalDraftCard}</div>` : trustedHtml("")}
       ${contentHtml}
       ${PAPER_PAGE_STYLE}`;

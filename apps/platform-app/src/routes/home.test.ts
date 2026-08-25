@@ -811,10 +811,15 @@ describe("home route (GET /)", () => {
       expect(body).toContain('points="0.00,27.00 100.00,1.00"');
     });
 
-    it("offers the 对比入口 to the paper page", async () => {
-      const { token } = seedMemberWithToken();
+    it("links to the owner's paper details without promoting comparison or member cards", async () => {
+      const { member, token } = seedMemberWithToken();
+      seedSnapshot(db, { ownerId: member.id, fetchedAt: "2026-07-14T11:30:00.000Z", netAssets: 1100 });
       const body = await (await authed("/", token)).text();
       expect(body).toContain('href="/paper"');
+      expect(body).toContain("查看我的模拟盘详情");
+      expect(body).not.toContain("净值曲线与提案成交对比");
+      expect(body).not.toContain("?compare=1");
+      expect(body).not.toContain('href="/member/');
     });
   });
 
