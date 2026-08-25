@@ -1,0 +1,106 @@
+[
+  {
+    "name": "held ticker earnings",
+    "event": {
+      "id": "held-earnings",
+      "titleZh": "英伟达公布季度财报并上调指引",
+      "summaryZh": "数据中心收入增长，管理层上调全年指引。",
+      "impact": { "direction": "bullish", "affected": ["NVDA.US"], "reason": "财报与指引" },
+      "lastPublishedAt": "2026-08-25T10:00:00.000Z"
+    },
+    "context": { "holdings": ["NVDA.US"], "targets": [], "strategySymbols": [], "disciplineTexts": [] },
+    "minRelevance": 80,
+    "admitted": true
+  },
+  {
+    "name": "watchlist regulation",
+    "event": {
+      "id": "watch-regulation",
+      "titleZh": "美国监管机构调查苹果应用商店政策",
+      "summaryZh": "调查可能影响苹果服务业务。",
+      "impact": { "direction": "bearish", "affected": ["AAPL.US"], "reason": "监管调查" },
+      "lastPublishedAt": "2026-08-25T09:00:00.000Z"
+    },
+    "context": { "holdings": [], "targets": ["AAPL.US"], "strategySymbols": [], "disciplineTexts": [] },
+    "minRelevance": 75,
+    "admitted": true
+  },
+  {
+    "name": "federal reserve systemic event",
+    "event": {
+      "id": "fed-rate",
+      "titleZh": "美联储主席表示利率路径取决于通胀数据",
+      "summaryZh": "市场重新定价九月降息概率。",
+      "impact": { "direction": "neutral", "affected": [], "reason": "利率预期" },
+      "lastPublishedAt": "2026-08-25T08:00:00.000Z"
+    },
+    "context": { "holdings": ["QQQ.US"], "targets": [], "strategySymbols": [], "disciplineTexts": [] },
+    "minRelevance": 65,
+    "admitted": true
+  },
+  {
+    "name": "war sanctions systemic event",
+    "event": {
+      "id": "sanctions",
+      "titleZh": "美国扩大对主要芯片供应链的出口制裁",
+      "summaryZh": "限制覆盖先进制程设备与相关企业。",
+      "impact": { "direction": "bearish", "affected": [], "reason": "供应链制裁" },
+      "lastPublishedAt": "2026-08-25T07:00:00.000Z"
+    },
+    "context": { "holdings": ["QQQ.US"], "targets": [], "strategySymbols": [], "disciplineTexts": [] },
+    "minRelevance": 65,
+    "admitted": true
+  },
+  {
+    "name": "systemic financial institution",
+    "event": {
+      "id": "bank-liquidity",
+      "titleZh": "摩根大通披露短期融资市场流动性显著收紧",
+      "summaryZh": "大型金融机构警告美元融资成本上升。",
+      "impact": { "direction": "bearish", "affected": [], "reason": "系统性流动性" },
+      "lastPublishedAt": "2026-08-25T06:00:00.000Z"
+    },
+    "context": { "holdings": ["QQQ.US"], "targets": [], "strategySymbols": [], "disciplineTexts": [] },
+    "minRelevance": 65,
+    "admitted": true
+  },
+  {
+    "name": "unrelated regional earthquake",
+    "event": {
+      "id": "earthquake",
+      "titleZh": "巴布亚新几内亚北部海岸发生5.4级地震",
+      "summaryZh": "当地暂未报告重大基础设施损失。",
+      "impact": { "direction": "neutral", "affected": [], "reason": "大盘宏观" },
+      "lastPublishedAt": "2026-08-25T05:00:00.000Z"
+    },
+    "context": { "holdings": ["QQQ.US"], "targets": ["NVDA.US"], "strategySymbols": [], "disciplineTexts": [] },
+    "maxRelevance": 20,
+    "admitted": false
+  },
+  {
+    "name": "unrelated local flood",
+    "event": {
+      "id": "flood",
+      "titleZh": "河南周口发布通告进入紧急防汛期",
+      "summaryZh": "当地组织抢险与人员转移。",
+      "impact": { "direction": "neutral", "affected": [], "reason": "大盘宏观" },
+      "lastPublishedAt": "2026-08-25T04:00:00.000Z"
+    },
+    "context": { "holdings": ["QQQ.US"], "targets": ["NVDA.US"], "strategySymbols": [], "disciplineTexts": [] },
+    "maxRelevance": 20,
+    "admitted": false
+  },
+  {
+    "name": "unrelated social policy",
+    "event": {
+      "id": "local-policy",
+      "titleZh": "某地发布绿色低碳发展倡议",
+      "summaryZh": "倡议包含宣传教育和社区活动。",
+      "impact": { "direction": "bullish", "affected": [], "reason": "市场利好" },
+      "lastPublishedAt": "2026-08-25T03:00:00.000Z"
+    },
+    "context": { "holdings": ["QQQ.US"], "targets": ["NVDA.US"], "strategySymbols": [], "disciplineTexts": [] },
+    "maxRelevance": 20,
+    "admitted": false
+  }
+]
