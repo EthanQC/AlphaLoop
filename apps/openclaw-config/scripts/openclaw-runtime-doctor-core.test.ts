@@ -3322,6 +3322,123 @@ describe("round 6 - deploy-path checks", () => {
     });
   });
 
+  describe("daily decision core health", () => {
+    function decisionDb(options: { marketDate?: string; delivery?: "sent" | "failed" | "skipped" } = {}): string {
+      const dbPath = join(makeTempDir("alphaloop-decision-doctor-"), "trading.sqlite");
+      const db = openTradingDatabase(dbPath);
+      db.prepare(`INSERT INTO members
+        (id,email,feishu_open_id,display_name,risk_tags,stock_tags,show_performance,status,created_at)
+        VALUES ('member_decision','decision@example.com','ou_decision','Decision Member','[]','[]',1,'active','2026-08-01T00:00:00.000Z')`).run();
+      if (options.marketDate) {
+        db.prepare(`INSERT INTO decision_briefs
+          (id,owner_id,market_date,status,headline,summary,confidence,data_as_of,source_health_json,degraded_reasons_json,created_at)
+          VALUES ('brief_decision','member_decision',?,'quiet','今日无新增动作','已检查','high','2026-08-25T11:55:00.000Z','{"scheduledReport":"ok"}','[]','2026-08-25T12:00:00.000Z')`).run(options.marketDate);
+        if (options.delivery) {
+          db.prepare(`INSERT INTO decision_brief_deliveries
+            (id,brief_id,owner_id,market_date,status,message_id,reason,created_at)
+            VALUES ('delivery_decision','brief_decision','member_decision',?,?,?,?,'2026-08-25T12:00:01.000Z')`).run(
+            options.marketDate,
+            options.delivery,
+            options.delivery === "sent" ? "om_decision" : null,
+            options.delivery === "failed"
+              ? "Feishu rejected"
+              : options.delivery === "skipped"
+                ? "member has no feishu_open_id"
+                : null
+          );
+        }
+      }
+      db.close();
+      return dbPath;
+    }
+
+    it("fails when the deployed database schema predates v21", async () => {
+      const dbPath = join(makeTempDir("alphaloop-decision-old-schema-"), "trading.sqlite");
+      const db = new DatabaseSync(dbPath);
+      db.exec("PRAGMA user_version = 20;");
+      db.close();
+
+      const analysis = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath,
+        nowMs: Date.parse("2026-08-25T13:00:00.000Z")
+      }));
+
+      expect(analysis.findings.find((finding) => finding.code === "decision-core.schema_outdated")?.severity).toBe("error");
+      expect(analysis.ok).toBe(false);
+    });
+
+    it("fails when v21's declared structure is missing or the decision cron is absent/disabled", async () => {
+      const dbPath = join(makeTempDir("alphaloop-decision-drifted-schema-"), "trading.sqlite");
+      const db = new DatabaseSync(dbPath);
+      db.exec("PRAGMA user_version = 21;");
+      db.close();
+      const drifted = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath,
+        nowMs: Date.parse("2026-08-25T13:00:00.000Z")
+      }));
+      expect(drifted.findings.find((finding) => finding.code === "decision-core.schema_missing")?.severity).toBe("error");
+
+      const missing = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        openclawCron: { ok: true, names: ["another-job"] }
+      }));
+      expect(missing.findings.find((finding) => finding.code === "decision-core.cron_missing")?.severity).toBe("error");
+
+      const disabled = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        openclawCron: { ok: true, names: [], disabledNames: ["openclaw-trading-daily-report"] }
+      }));
+      expect(disabled.findings.find((finding) => finding.code === "decision-core.cron_disabled")?.severity).toBe("error");
+    });
+
+    it("fails when today's post-due brief is missing or its latest delivery failed", async () => {
+      const staleDbPath = decisionDb({ marketDate: "2026-08-24", delivery: "sent" });
+      const stale = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath: staleDbPath,
+        nowMs: Date.parse("2026-08-25T13:00:00.000Z")
+      }));
+      expect(stale.findings.find((finding) => finding.code === "decision-core.brief_stale")?.severity).toBe("error");
+
+      const failedDbPath = decisionDb({ marketDate: "2026-08-25", delivery: "failed" });
+      const failed = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath: failedDbPath,
+        nowMs: Date.parse("2026-08-25T13:00:00.000Z")
+      }));
+      expect(failed.findings.find((finding) => finding.code === "decision-core.delivery_failed")?.severity).toBe("error");
+    });
+
+    it("passes a current v21 brief whose latest delivery succeeded", async () => {
+      const dbPath = decisionDb({ marketDate: "2026-08-25", delivery: "sent" });
+      const analysis = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath,
+        nowMs: Date.parse("2026-08-25T13:00:00.000Z")
+      }));
+
+      expect(analysis.findings.filter((finding) => finding.code.startsWith("decision-core."))).toEqual([]);
+    });
+
+    it("names an uncovered calendar, missing outcome and intentionally skipped delivery", async () => {
+      const calendarDbPath = decisionDb();
+      const calendar = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath: calendarDbPath,
+        nowMs: Date.parse("2027-08-25T13:00:00.000Z")
+      }));
+      expect(calendar.findings.find((finding) => finding.code === "decision-core.calendar_uncovered")?.severity).toBe("error");
+
+      const missingDbPath = decisionDb({ marketDate: "2026-08-25" });
+      const missing = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath: missingDbPath,
+        nowMs: Date.parse("2026-08-25T13:00:00.000Z")
+      }));
+      expect(missing.findings.find((finding) => finding.code === "decision-core.delivery_missing")?.severity).toBe("error");
+
+      const skippedDbPath = decisionDb({ marketDate: "2026-08-25", delivery: "skipped" });
+      const skipped = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath: skippedDbPath,
+        nowMs: Date.parse("2026-08-25T13:00:00.000Z")
+      }));
+      expect(skipped.findings.find((finding) => finding.code === "decision-core.delivery_skipped")?.severity).toBe("warn");
+    });
+  });
+
   describe("S3h: where a public report card actually lands", () => {
     it("fails the gate when FEISHU_GROUP_CHAT_ID and PLATFORM_PUBLIC_BASE_URL are unset", async () => {
       // The deploy target's shape today (verified read-only; the values, when

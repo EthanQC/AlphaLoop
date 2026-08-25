@@ -133,20 +133,19 @@ export async function runDailyDecision(options) {
     if (!persisted) {
       throw new Error(`决策简报持久化后无法回读：${ownerId}/${marketDate}`);
     }
-    const baseDelivery = {
+    deliveryRepository.recordDelivery({
       briefId: persisted.id,
       ownerId,
-      marketDate
-    };
-    deliveryRepository.recordDelivery({
-      ...baseDelivery,
+      marketDate,
       status: "generated",
       createdAt: now.toISOString()
     });
 
     if (deliveryRepository.wasSent(ownerId, marketDate)) {
       deliveryRepository.recordDelivery({
-        ...baseDelivery,
+        briefId: persisted.id,
+        ownerId,
+        marketDate,
         status: "skipped",
         reason: "already-sent",
         createdAt: new Date(now.getTime() + 1).toISOString()
@@ -159,7 +158,9 @@ export async function runDailyDecision(options) {
     if (!openId) {
       const reason = "member has no feishu_open_id";
       deliveryRepository.recordDelivery({
-        ...baseDelivery,
+        briefId: persisted.id,
+        ownerId,
+        marketDate,
         status: "skipped",
         reason,
         createdAt: new Date(now.getTime() + 1).toISOString()
@@ -177,16 +178,20 @@ export async function runDailyDecision(options) {
     }
     if (delivery.ok) {
       deliveryRepository.recordDelivery({
-        ...baseDelivery,
+        briefId: persisted.id,
+        ownerId,
+        marketDate,
         status: "sent",
-        ...(delivery.messageId ? { messageId: delivery.messageId } : {}),
+        messageId: delivery.messageId,
         createdAt: new Date(now.getTime() + 1).toISOString()
       });
       owners.push({ ownerId, status: persisted.status, itemCount: persisted.items.length, delivery: "sent" });
     } else {
       const reason = String(delivery.error ?? "Feishu decision card send failed");
       deliveryRepository.recordDelivery({
-        ...baseDelivery,
+        briefId: persisted.id,
+        ownerId,
+        marketDate,
         status: "failed",
         reason,
         createdAt: new Date(now.getTime() + 1).toISOString()

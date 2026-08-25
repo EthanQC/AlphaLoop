@@ -35,7 +35,7 @@ import {
   SCHEDULED_JOB_ESCALATION_THRESHOLD,
   SCHEDULED_LAUNCHD_JOBS
 } from "./scheduled-job-heartbeat.mjs";
-import { getZonedParts, isUsRegularMarketHours } from "./trading-schedule.mjs";
+import { getZonedParts, isUsRegularMarketHours, isUsRegularTradingDate } from "./trading-schedule.mjs";
 
 // Round 6 moved the residency contract and the judgement built on it into
 // launchd-health.mjs so install-system-daemons.sh can run the SAME check before
@@ -428,6 +428,7 @@ export async function analyzeOpenClawRuntimeSnapshot(snapshot = {}) {
     { name: "stock-analysis-health", run: () => checkStockAnalysisHealth(snapshot, nowMs) },
     { name: "rsshub-health", run: () => checkRsshubHealth(snapshot) },
     { name: "news-engine-health", run: () => checkNewsEngineHealth(snapshot, nowMs) },
+    { name: "decision-core-health", run: () => checkDecisionCoreHealth(snapshot, nowMs) },
     { name: "control-persona", run: () => checkControlPersona(snapshot) },
     // Round 6 - the deploy path's own four checks. The first two are about the
     // deploy that produced this machine (did every step succeed, is the code
@@ -2349,6 +2350,155 @@ function checkNewsEngineHealth(snapshot, nowMs) {
 
     return [];
   });
+}
+
+const DECISION_SCHEMA_VERSION = 21;
+const DECISION_CRON_NAME = "openclaw-trading-daily-report";
+
+function shiftDateLabel(dateLabel, days) {
+  const stamp = new Date(`${dateLabel}T12:00:00.000Z`);
+  stamp.setUTCDate(stamp.getUTCDate() + days);
+  return stamp.toISOString().slice(0, 10);
+}
+
+function expectedDecisionMarketDate(now) {
+  const parts = getZonedParts(now, NEW_YORK_TIMEZONE);
+  const duePassed = parts.hour > 8 || (parts.hour === 8 && parts.minute >= 0);
+  let candidate = parts.dateLabel;
+  const currentState = isUsRegularTradingDate(candidate);
+  if (currentState === null) {
+    return null;
+  }
+  if (currentState !== true || !duePassed) {
+    candidate = shiftDateLabel(candidate, -1);
+  }
+  for (let offset = 0; offset < 10; offset += 1) {
+    const state = isUsRegularTradingDate(candidate);
+    if (state === null) {
+      return null;
+    }
+    if (state) {
+      return candidate;
+    }
+    candidate = shiftDateLabel(candidate, -1);
+  }
+  return null;
+}
+
+// The decision pipeline can be "installed" while silently producing nothing:
+// cron registration, current per-owner briefs and actual delivery outcomes are
+// independent proofs, so this check judges all three instead of trusting one.
+function checkDecisionCoreHealth(snapshot, nowMs) {
+  const findings = [];
+  const registry = snapshot.openclawCron;
+  if (registry?.ok) {
+    const installed = new Set((registry.names ?? []).map(String));
+    const disabled = new Set((registry.disabledNames ?? []).map(String));
+    if (disabled.has(DECISION_CRON_NAME)) {
+      findings.push(error(
+        "decision-core.cron_disabled",
+        `今日决策任务 ${DECISION_CRON_NAME} 已注册但处于 disabled，盘前简报不会生成。请重跑 pnpm openclaw:cron:install。`
+      ));
+    } else if (!installed.has(DECISION_CRON_NAME) && !registry.truncated) {
+      findings.push(error(
+        "decision-core.cron_missing",
+        `openclaw cron 中没有今日决策任务 ${DECISION_CRON_NAME}。请重跑 pnpm openclaw:cron:install。`
+      ));
+    }
+  }
+
+  if (!snapshot.dbPath) {
+    return findings;
+  }
+
+  return findings.concat(withReadOnlyTradingDb(snapshot.dbPath, "decision-core", "今日决策流水线", (db) => {
+    const version = Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
+    if (version < DECISION_SCHEMA_VERSION) {
+      return [error(
+        "decision-core.schema_outdated",
+        `交易数据库 schema=v${version}，今日决策至少需要 v${DECISION_SCHEMA_VERSION}。请部署最新代码并执行只允许前向迁移的数据库升级。`
+      )];
+    }
+
+    const requiredTables = ["news_decision_evaluations", "decision_briefs", "decision_brief_items", "decision_brief_deliveries"];
+    const existingTables = new Set(db.prepare(
+      `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${requiredTables.map(() => "?").join(",")})`
+    ).all(...requiredTables).map((row) => String(row.name)));
+    const missingTables = requiredTables.filter((name) => !existingTables.has(name));
+    if (missingTables.length > 0) {
+      return [error(
+        "decision-core.schema_missing",
+        `数据库声称 schema=v${version}，但缺少今日决策表：${missingTables.join("、")}。版本号与实际结构已漂移，不能继续自动产出。`
+      )];
+    }
+
+    const owners = db.prepare(`
+      SELECT id FROM members WHERE status='active' AND id <> '__legacy_system__' ORDER BY id
+    `).all().map((row) => String(row.id));
+    if (owners.length === 0) {
+      return [];
+    }
+
+    const expectedDate = expectedDecisionMarketDate(new Date(nowMs));
+    if (!expectedDate) {
+      return [error(
+        "decision-core.calendar_uncovered",
+        `交易日历无法确定当前应该对应哪一个市场日，不能判断今日决策是否新鲜。请更新 trading-schedule.mjs 的 NYSE 日历。`
+      )];
+    }
+
+    const briefOwners = new Set(db.prepare(`
+      SELECT owner_id FROM decision_briefs WHERE market_date = ?
+    `).all(expectedDate).map((row) => String(row.owner_id)));
+    const missingOwners = owners.filter((ownerId) => !briefOwners.has(ownerId));
+    if (missingOwners.length > 0) {
+      const latest = db.prepare("SELECT MAX(market_date) AS market_date FROM decision_briefs").get()?.market_date;
+      return [error(
+        "decision-core.brief_stale",
+        `今日决策应覆盖市场日 ${expectedDate}，但 ${missingOwners.length}/${owners.length} 位活跃成员没有简报（最近市场日=${latest ?? "从未产出"}）。请运行 pnpm decision:daily:run 并检查事实刷新。`
+      )];
+    }
+
+    const outcomeRows = db.prepare(`
+      SELECT owner_id, status, reason, created_at
+      FROM decision_brief_deliveries
+      WHERE market_date = ? AND status <> 'generated'
+      ORDER BY rowid DESC
+    `).all(expectedDate);
+    const latestByOwner = new Map();
+    for (const row of outcomeRows) {
+      const ownerId = String(row.owner_id);
+      if (!latestByOwner.has(ownerId)) {
+        latestByOwner.set(ownerId, row);
+      }
+    }
+
+    const deliveryFindings = [];
+    for (const ownerId of owners) {
+      const outcome = latestByOwner.get(ownerId);
+      if (!outcome) {
+        deliveryFindings.push(error(
+          "decision-core.delivery_missing",
+          `成员 ${ownerId} 的 ${expectedDate} 今日决策已生成，但没有飞书投递结果记录。`
+        ));
+        continue;
+      }
+      const status = String(outcome.status);
+      const reason = outcome.reason ? String(outcome.reason) : "未记录原因";
+      if (status === "failed") {
+        deliveryFindings.push(error(
+          "decision-core.delivery_failed",
+          `成员 ${ownerId} 的 ${expectedDate} 今日决策最近一次飞书投递失败：${reason}。`
+        ));
+      } else if (status === "skipped" && reason !== "already-sent") {
+        deliveryFindings.push(warn(
+          "decision-core.delivery_skipped",
+          `成员 ${ownerId} 的 ${expectedDate} 今日决策未投递：${reason}。`
+        ));
+      }
+    }
+    return deliveryFindings;
+  }));
 }
 
 // "login-delivery-health" (2026-07-30, J4 follow-up): are login codes that

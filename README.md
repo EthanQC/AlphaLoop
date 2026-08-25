@@ -1,6 +1,6 @@
 # OpenClaw 交易控制栈
 
-本仓库现在只保留四个能力：中文日报/周报、中文个股分析、长桥官方模拟盘、飞书群被 @ 时答复。
+本仓库的主产品是盘前“今日决策”：按成员持仓、标的池、纪律与系统性事件筛选信息，生成 action / watch / quiet 三态简报，并在平台首页和本人飞书单聊展示同一份结构化结果。中文周报、个股分析、长桥官方模拟盘和飞书问答继续作为支撑能力保留。
 
 ## 安全边界
 
@@ -16,7 +16,7 @@
 ## 目录结构
 
 - `apps/broker-executor`：官方模拟盘写入边界、风险检查、执行报告。
-- `apps/platform-app`：多成员 Web 平台（Phase 3），日报/个股/模拟盘/名片等页面，仅监听 `127.0.0.1`。
+- `apps/platform-app`：多成员 Web 平台；首页是“今日决策”，新闻默认只显示“与我相关”，历史报告/个股/模拟盘/名片作为二级页面；仅监听 `127.0.0.1`。
 - `apps/openclaw-config`：OpenClaw/飞书配置、调度脚本、报告脚本、长桥包装脚本。
 - `packages/shared-types`：共享类型、SQLite schema、通知和通用工具。
 - `knowledge/notes/stock-trading-notes`：日报流程、个股分析模板和飞书历史提炼。
@@ -35,6 +35,7 @@ pnpm test
 pnpm typecheck
 
 pnpm report:daily
+pnpm decision:daily:run
 pnpm report:weekly
 pnpm stock-analysis:targets -- AAPL MSFT NVDA
 pnpm stock-analysis:run
@@ -49,7 +50,8 @@ pnpm platform:start
 
 ## 调度
 
-- 日报：周二到周五 20:00 发送当天报告；飞书只发结论卡片，正文在平台阅读。
+- 今日决策：每个美股交易日开盘前 90 分钟生成；夏令时北京时间 20:00、冬令时 21:00。两个候选时刻都注册，命令内的交易日历/DST 守卫只放行正确的一次。每位成员只收到一张本人卡片，同一市场日幂等。
+- 历史日报：仍可手工生成和在平台阅读，但不再是默认盘前入口。
 - 周报：周一 20:00 发送上一周报告；同上。
 - 个股分析：用户指定标的后，每三天 21:00 发送一次批量分析；同上。
 - 官方模拟盘：美股常规交易时段每小时轮询；美股开盘后 30 分钟发送收支变化表。
@@ -235,11 +237,12 @@ pnpm openclaw:runtime:doctor
 - **常驻服务在崩溃重启循环**（`crash_looping`，error）：`runs ≥ 20` **且**距上一次装系统 daemon 不到 24 小时。不再要求"上次退出码非零"。原因是 `runs` 只在服务死掉时增加、而且每次重新 bootstrap 都会清零（本机实测：同一个标签 bootout+bootstrap 之后 runs 从 3 回到 1），所以它累计不到部署次数上去；但它在**两次安装之间**照样累加——mini 上今天 gateway 就是 `runs = 10` + `state = running` + 进程活了 10 天，只数次数的规则迟早会给一台正常机器挂上永久红灯，还说它「自上次安装以来死了 19 次」。次数够了而窗口不明（没有第 3 步的成功收据）或跨度远超一天时，报的是 warn `restarted_many_times`，并把缺的那一半事实直说。旧规则挂在 `last exit code` 上，而**被信号杀死的 job 根本不打印这一行**（mini 上的 platform-app 现在就是这样：只有 `last terminating signal = Terminated: 15`），于是整个分支对这类死法不可达。信号本身也纳入判定，但 SIGTERM/SIGKILL 除外——那正是 `launchctl bootout` 和 `kickstart -k` 发的信号，也就是这套安装脚本每次都会对每个 daemon 做的事。
 - **`~/Library/LaunchAgents` 里还留着系统域标签的用户级 plist**（`launchd-plists.stray_user_copy`，error）。此刻它们没有加载，所以 launchd 任务表看不出问题；但下次登录时 launchd 会把它们全部 bootstrap 起来，同一个服务就有两份在抢同一个端口和同一份 `trading.sqlite`。通常是归档目录写不进去留下的。
 - **5 个报告类 openclaw cron 任务缺了任何一个**（`openclaw-cron.jobs_missing`，error）。这 5 条任务就是日报、周报和个股分析本身。查询用的是 `openclaw cron list --json --agent control --all`：`--agent control` 是因为这五条都注册在 control 上，而这台 gateway 同时还在服务操作者个人的 186 个 agent，任务表是分页的（`{total, offset, limit, hasMore, nextOffset}`）而这个版本的 CLI 没有 `--limit`/`--offset`，缩小查询范围是唯一能防止我们这五行被别人的任务挤掉的办法；`--all` 是因为不带它就看不见 disabled 的任务，而 disabled 的任务不会被派发、却会被当成「缺失」。disabled 单独报 `openclaw-cron.jobs_disabled`（error）。真被截断（`hasMore=true`）时报 warn `openclaw-cron.list_truncated`——「这次没看全」不等于「它不存在」。2026-07-29 只读实测：total=5、hasMore=false、五条全在且 enabled。读不到 cron 任务表时，已部署的机器算 error、开发机算 warn。
+- **今日决策不完整**（`decision-core.*`）。doctor 会分别核对 v21 数据结构、盘前 cron、当前应有市场日的每位成员简报，以及最近一次本人飞书投递结果；旧 schema、缺/停的任务、过期简报和失败投递都是 error，未绑定本人飞书而跳过是 warn。
 - **报告投递去向没配好**（`notification-routing.*`）：`FEISHU_GROUP_CHAT_ID` 没配（公共卡改投私聊、或者根本发不出去）、`PLATFORM_PUBLIC_BASE_URL` 没配（卡片按钮点不进任何页面）、或者最近一次投递根本没进圈子群（`last_delivery_missed_group`，error）。前两项只看"配没配"，不读也不打印具体值。最后那条读的是 `report-delivery-state.json` 里**最新一条**记录（按 `deliveredAt` 或 `deliveryFailedAt` 排）：J2 之后「没配群」的公共报告是被投递层**拒发**的（`sent:false` + `groupFallback`），而拒发那条分支以前既不写 `groupFallback` 也不带 `deliveredAt`，于是这条 error 级检查一次都触发不了——一个永远不会响的检查比没有更糟，因为它在清单里看起来像是覆盖。
 - **回环探针连不上一个 launchd 正持有的标签**（platform-app / broker-executor / rsshub 的 `unreachable` 从 warn 升为 error；标签根本没装的开发机仍然只是 warn）。
 - 标签装在错误的域、周期任务上次运行失败、备份/模拟盘产物过期、人设文件缺失（第 3、4 轮就有的检查项，未变）。
 
-这一步对交易库是只读的（3d19dfc 之后）：三个读库检查项走 `new DatabaseSync(path, { readOnly: true })`，既不会 `migrate()`，也不会把一个不存在的库凭空建出来再对着空库报健康。2026-07-28 实测：对着真实 `runtime/trading.sqlite` 跑完整条命令，文件 sha256 不变；唯一残留副作用是 WAL 读取本身会生成 `-shm`/`-wal` 边车文件。⚠ 所以 migration 不发生在这一步：真正把交易库升到 `SCHEMA_VERSION 17` 的是第 3 步起来的那几个 daemon（broker-executor / platform-app / cron-runner 启动时都调 `openTradingDatabase`，该函数结尾必定跑 `migrate()`）。
+这一步对交易库是只读的（3d19dfc 之后）：读库检查项走 `new DatabaseSync(path, { readOnly: true })`，既不会 `migrate()`，也不会把一个不存在的库凭空建出来再对着空库报健康。2026-07-28 实测：对着真实 `runtime/trading.sqlite` 跑完整条命令，文件 sha256 不变；唯一残留副作用是 WAL 读取本身会生成 `-shm`/`-wal` 边车文件。⚠ 所以 migration 不发生在这一步：真正把交易库升到当前 `SCHEMA_VERSION 21` 的是第 3 步起来的 daemon（broker-executor / platform-app / cron-runner 启动时都调 `openTradingDatabase`，该函数结尾必定跑 `migrate()`）。
 
 哪些要 sudo、装给谁：
 
@@ -285,7 +288,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents.disabled/openclaw-system
 
 ## 新闻引擎（Phase 4）
 
-L1 多源采集（RSSHub 中文源 + Finnhub + 既有 Yahoo/Google/Longbridge）→ 事件聚类 → SQLite 持久化，供日报「多源新闻（事件聚类）」段和平台新闻页共用。
+L1 多源采集（RSSHub 中文源 + Finnhub + 既有 Yahoo/Google/Longbridge）→ 事件聚类 → SQLite 共享证据 → 按 owner 的 relevance/materiality/direction/whyShown 评估。平台默认只展示与当前成员相关的新闻；`scope=all` 保留全部证据档案，空 `impact_affected` 不再自动等同“宏观”。
 
 - 环境变量（可选，见 `.env.local.example`）：`FINNHUB_API_KEY`（Finnhub company-news 鉴权，未设置时该源整体跳过）、`RSSHUB_BASE_URL`（本机 RSSHub 地址，默认 `http://127.0.0.1:1200`）。
 - RSSHub 容器点火命令见「部署机安装顺序」第 7 步（`docker start … || docker run …`，必须走 login shell）；建好之后由系统域 `com.alphaloop.rsshub` 以操作者身份负责重启后先 `colima start`、再 `docker start`。

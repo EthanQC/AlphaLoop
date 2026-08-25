@@ -97,8 +97,8 @@ describe("scheduled daily decision", () => {
       }
     });
 
-    expect((await run()).owners[0]?.delivery).toBe("sent");
-    expect((await run()).owners[0]?.delivery).toBe("skipped");
+    expect((await run()).owners?.[0]?.delivery).toBe("sent");
+    expect((await run()).owners?.[0]?.delivery).toBe("skipped");
     expect(sends).toBe(1);
     expect(db.prepare(`SELECT status FROM decision_brief_deliveries ORDER BY rowid`).all()).toEqual([
       { status: "generated" },
@@ -118,7 +118,7 @@ describe("scheduled daily decision", () => {
     });
 
     expect(result.ok).toBe(false);
-    expect(result.owners[0]).toEqual(expect.objectContaining({ delivery: "failed", deliveryReason: "fake Feishu outage" }));
+    expect(result.owners?.[0]).toEqual(expect.objectContaining({ delivery: "failed", deliveryReason: "fake Feishu outage" }));
     expect(db.prepare(`SELECT status, reason FROM decision_brief_deliveries WHERE status='failed'`).get()).toEqual({
       status: "failed",
       reason: "fake Feishu outage"
