@@ -1,0 +1,114 @@
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "vitest";
+
+import { migrate } from "./database.js";
+import {
+  AlertRuleService,
+  ProposalDraftService,
+  StrategyService,
+  WatchlistService
+} from "./control-services.js";
+
+function dbWithMembers(): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA foreign_keys = ON;");
+  migrate(db);
+  const insert = db.prepare(`INSERT INTO members
+    (id,email,display_name,risk_tags,stock_tags,show_performance,status,created_at)
+    VALUES (?,?,?,?,?,1,'active','2026-08-25T00:00:00.000Z')`);
+  insert.run("member_a", "a@example.com", "成员甲", "[]", "[]");
+  insert.run("member_b", "b@example.com", "成员乙", "[]", "[]");
+  return db;
+}
+
+describe("owner-scoped control services", () => {
+  it("normalizes watchlist symbols, isolates owners and enforces the active 20-symbol cap", () => {
+    const db = dbWithMembers();
+    const service = new WatchlistService(db, () => "2026-08-25T01:00:00.000Z");
+
+    expect(service.add("member_a", "nvda").symbol).toBe("NVDA.US");
+    expect(service.list("member_b")).toEqual([]);
+    for (let index = 0; index < 19; index += 1) {
+      service.add("member_a", `T${index}.US`);
+    }
+    expect(() => service.add("member_a", "AAPL")).toThrow(/20/u);
+    expect(service.pause("member_a", "NVDA.US").active).toBe(false);
+    expect(service.resume("member_a", "NVDA.US").active).toBe(true);
+    expect(() => service.pause("member_b", "NVDA.US")).toThrow(/无权|未找到/u);
+  });
+
+  it("validates alert facts and refuses another owner's mutation", () => {
+    const db = dbWithMembers();
+    const watchlist = new WatchlistService(db);
+    watchlist.add("member_a", "NVDA");
+    const service = new AlertRuleService(db);
+
+    expect(() => service.create("member_a", {
+      symbol: "NVDA",
+      ruleType: "daily_move",
+      threshold: 0,
+      direction: "both",
+      frequency: "once_daily"
+    })).toThrow(/正数/u);
+    const rule = service.create("member_a", {
+      symbol: "NVDA",
+      ruleType: "daily_move",
+      threshold: 5,
+      direction: "down",
+      frequency: "once_daily"
+    });
+    expect(rule.symbol).toBe("NVDA.US");
+    expect(service.pause("member_a", rule.id).enabled).toBe(false);
+    expect(() => service.resume("member_b", rule.id)).toThrow(/无权/u);
+    expect(service.remove("member_a", rule.id).removedAt).not.toBeNull();
+  });
+
+  it("defaults strategy content to system, preserves append-only judgments and toggles rules", () => {
+    const db = dbWithMembers();
+    const service = new StrategyService(db);
+
+    const rule = service.createRule("member_a", { ruleText: "单票不超过 5%", enforcement: "hard" });
+    expect(service.setRuleEnabled("member_a", rule.id, false).enabled).toBe(false);
+    expect(service.setRuleEnabled("member_a", rule.id, true).enabled).toBe(true);
+
+    const card = service.createCard("member_a", { name: "财报后确认", scene: "财报" });
+    const thesis = service.createThesis("member_a", { symbol: "NVDA", direction: "bull" });
+    expect(card.visibility).toBe("system");
+    expect(thesis.visibility).toBe("system");
+    service.appendThesisJudgment("member_a", thesis.id, { note: "第一次判断", source: "manual" });
+    service.appendThesisJudgment("member_a", thesis.id, { note: "修正判断", source: "correction" });
+    expect(db.prepare("SELECT note FROM thesis_history WHERE thesis_id=? ORDER BY rowid").all(thesis.id)).toEqual([
+      { note: "第一次判断" },
+      { note: "修正判断" }
+    ]);
+    expect(() => service.setCardVisibility("member_b", card.id, "public")).toThrow(/无权/u);
+  });
+
+  it("creates only pending equity proposal drafts and blocks an active circuit breaker", () => {
+    const db = dbWithMembers();
+    const service = new ProposalDraftService(db, () => new Date("2026-08-25T01:00:00.000Z"));
+    const proposal = service.create("member_a", {
+      symbol: "qqq",
+      side: "buy",
+      quantity: 2,
+      orderType: "limit",
+      limitPrice: 600,
+      reason: "回踩计划位",
+      invalidation: "跌破 580",
+      stopLoss: 580
+    });
+    expect(proposal).toEqual(expect.objectContaining({ ownerId: "member_a", symbol: "QQQ.US", status: "pending" }));
+    expect(db.prepare("SELECT COUNT(*) AS count FROM execution_reports").get()).toEqual({ count: 0 });
+
+    db.prepare(`INSERT INTO circuit_breaker_state (owner_id,paused_until,reason,weekly_loss_pct,tripped_at)
+      VALUES ('member_b','2026-08-26T00:00:00.000Z','weekly loss',3.2,'2026-08-25T00:00:00.000Z')`).run();
+    expect(() => service.create("member_b", {
+      symbol: "QQQ",
+      side: "buy",
+      quantity: 1,
+      orderType: "market",
+      reason: "不应创建"
+    })).toThrow(/熔断/u);
+    expect(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE category='control'").get()).toEqual({ count: 1 });
+  });
+});
