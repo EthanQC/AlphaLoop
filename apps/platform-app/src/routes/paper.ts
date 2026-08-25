@@ -72,6 +72,7 @@ import {
 } from "../data/snapshots.js";
 import { loadPositionDailyMoves, type PositionDailyMove } from "../data/stock-facts.js";
 import { renderUnauthorizedPage, resolveIdentity } from "../identity.js";
+import { createCsrfToken } from "../csrf.js";
 import { renderEmptyState } from "../render/empty-state.js";
 import {
   accountCurrencyLabel,
@@ -1112,6 +1113,26 @@ function renderProposalsHistoryCard(proposals: ProposalHistoryRow[]): Html {
   </section>`;
 }
 
+function renderProposalDraftCard(viewer: Member, now: Date): Html {
+  const token = createCsrfToken(viewer.id, "proposal.create", now.getTime() + 2 * 60 * 60_000) ?? "";
+  return html`<section class="card w2 dt-w4">
+    <h2>新建模拟盘提案</h2>
+    <p style="font-size:12px;color:var(--sub);margin-bottom:10px">这里只生成待审批提案，不会调用券商。预算影响会按最新同币种快照核算；币种或快照不足时明确显示无法核算。</p>
+    <form method="post" action="/proposal/create" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
+      <input type="hidden" name="csrf" value="${token}">
+      <input name="symbol" required placeholder="标的，例如 NVDA">
+      <select name="side"><option value="buy">买入</option><option value="sell">卖出</option></select>
+      <input name="quantity" type="number" min="0.0001" step="0.0001" required placeholder="数量">
+      <select name="orderType"><option value="limit">限价</option><option value="market">市价</option></select>
+      <input name="limitPrice" type="number" min="0.01" step="0.01" placeholder="限价（限价单必填）">
+      <input name="stopLoss" type="number" min="0.01" step="0.01" placeholder="止损位">
+      <input name="invalidation" placeholder="失效条件">
+      <input name="reason" required placeholder="提案理由">
+      <button class="btn primary" type="submit" style="grid-column:span 4">生成待审批提案</button>
+    </form>
+  </section>`;
+}
+
 // ---------------------------------------------------------------------------
 // Assembly
 // ---------------------------------------------------------------------------
@@ -1157,6 +1178,7 @@ function renderPaperPage(
   const proposalsCard = showsOwnAccount
     ? renderProposalsHistoryCard(loadProposalHistory(deps.db, viewer.id, PROPOSAL_HISTORY_LIMIT))
     : trustedHtml("");
+  const proposalDraftCard = showsOwnAccount ? renderProposalDraftCard(viewer, now) : trustedHtml("");
 
   if (compareRequested) {
     // Main content always pinned to the viewer's own account (see module doc).
@@ -1174,6 +1196,7 @@ function renderPaperPage(
     });
 
     bodyHtml = html`<div class="bento">${renderMemberSwitcherCard(members, viewer.id, viewer.id)}</div>
+      <div class="bento" style="margin-top:10px">${proposalDraftCard}</div>
       <div class="bento" style="margin-top:10px">${renderKpiRowCard(self.kpis)}</div>
       <div class="bento" style="margin-top:10px">${curveCard}${renderDailyMoveBarsCard(self.dailyMoves, now)}</div>
       <div class="bento" style="margin-top:10px">${renderPositionsTableCard(self.snapshot)}</div>
@@ -1194,6 +1217,7 @@ function renderPaperPage(
       : html`<div class="bento" style="margin-top:10px">${renderHiddenPerformanceCard(viewed)}</div>`;
 
     bodyHtml = html`<div class="bento">${renderMemberSwitcherCard(members, viewed.id, viewer.id)}</div>
+      ${showsOwnAccount ? html`<div class="bento" style="margin-top:10px">${proposalDraftCard}</div>` : trustedHtml("")}
       ${contentHtml}
       ${PAPER_PAGE_STYLE}`;
   }

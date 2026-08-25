@@ -14,6 +14,7 @@ import { handleMemberCardRoute } from "./routes/member-card.js";
 import { handleNewsRoute } from "./routes/news.js";
 import { handlePaperRoute } from "./routes/paper.js";
 import { handleProposalRoute } from "./routes/proposal.js";
+import { handleProposalCreateRoute } from "./routes/proposal-create.js";
 import { handlePersonalRoute } from "./routes/personal.js";
 import { handleReportsRoute } from "./routes/reports.js";
 import { handleResearchRoute } from "./routes/research.js";
@@ -300,6 +301,14 @@ export function createPlatformServer(deps: PlatformServerDeps): Server {
     }
 
     if (handleMemberCardRoute(req, res, url, { db: deps.db, ...(deps.now ? { now: deps.now } : {}) }, nonce)) {
+      return;
+    }
+
+    if (handleProposalCreateRoute(req, res, url, {
+      db: deps.db,
+      ...(deps.now ? { now: deps.now } : {}),
+      ...(deps.cardTransport ? { cardTransport: deps.cardTransport } : {})
+    })) {
       return;
     }
 

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { normalizeSymbol, ProposalRepository, type NewProposal } from "./database.js";
-import { createId, type Proposal } from "./domain.js";
+import { createId, type JsonValue, type Proposal } from "./domain.js";
 
 type Clock = () => string;
 
@@ -463,9 +463,79 @@ export class ProposalDraftService {
     const now = this.now();
     const at = now.toISOString();
     return transaction(this.db, () => {
+      const member = this.db.prepare(`SELECT status FROM members WHERE id=?`).get(actorId) as { status?: unknown } | undefined;
+      if (!member || String(member.status) !== "active") {
+        throw new Error("当前成员不存在或已停用，不能创建提案。");
+      }
       const breaker = this.db.prepare(`SELECT paused_until,reason FROM circuit_breaker_state WHERE owner_id=? AND paused_until>?`).get(actorId, at) as Record<string, unknown> | undefined;
       if (breaker) {
         throw new Error(`模拟盘提案已熔断至 ${String(breaker.paused_until)}：${String(breaker.reason)}`);
+      }
+      const snapshot = this.db.prepare(`SELECT net_assets,market_value,positions,raw FROM official_paper_snapshots
+        WHERE owner_id=? ORDER BY fetched_at DESC LIMIT 1`).get(actorId) as Record<string, unknown> | undefined;
+      const netAssets = snapshot?.net_assets === null || snapshot?.net_assets === undefined ? null : Number(snapshot.net_assets);
+      let raw: Record<string, unknown> = {};
+      let positions: Array<Record<string, unknown>> = [];
+      try {
+        raw = JSON.parse(String(snapshot?.raw ?? "{}")) as Record<string, unknown>;
+        positions = JSON.parse(String(snapshot?.positions ?? "[]")) as Array<Record<string, unknown>>;
+      } catch {
+        raw = {};
+        positions = [];
+      }
+      const primaryAsset = typeof raw.primaryAsset === "object" && raw.primaryAsset !== null
+        ? raw.primaryAsset as Record<string, unknown>
+        : {};
+      const reportingCurrency = String(primaryAsset.currency ?? "").toUpperCase();
+      const orderCurrency = symbol.endsWith(".US") ? "USD" : symbol.endsWith(".HK") ? "HKD" : "";
+      const sameCurrencyPositions = reportingCurrency !== "" && positions.every((position) => {
+        const currency = String(position.currency ?? reportingCurrency).toUpperCase();
+        return currency === reportingCurrency;
+      });
+      const sameCurrencyMarketValue = sameCurrencyPositions
+        ? positions.reduce((sum, position) => {
+            const price = Number(position.price ?? position.costPrice ?? 0);
+            const held = Number(position.quantity ?? 0);
+            return Number.isFinite(price) && Number.isFinite(held) ? sum + price * held : sum;
+          }, 0)
+        : Number.NaN;
+      const currentExposurePct = netAssets !== null && netAssets > 0 && Number.isFinite(sameCurrencyMarketValue)
+        ? (sameCurrencyMarketValue / netAssets) * 100
+        : undefined;
+      const budgetImpactPct = netAssets !== null && netAssets > 0 && input.limitPrice !== undefined && orderCurrency === reportingCurrency
+        ? (quantity * Number(input.limitPrice) / netAssets) * 100
+        : undefined;
+      const disciplineRows = this.db.prepare(`SELECT id,rule_text,enforcement FROM discipline_rules
+        WHERE owner_id=? AND enabled=1 ORDER BY created_at`).all(actorId) as Array<Record<string, unknown>>;
+      const disciplineReport: Array<{ [key: string]: JsonValue }> = [];
+      const hardViolations: Array<{ [key: string]: JsonValue }> = [];
+      const positionPattern = /仓位\s*[≤<=]+\s*(\d+(?:\.\d+)?)%/u;
+      for (const row of disciplineRows) {
+        const ruleText = String(row.rule_text);
+        const match = positionPattern.exec(ruleText);
+        let enforcement = String(row.enforcement);
+        let pass: boolean | null = null;
+        let detail = "规则格式未识别，仅提示";
+        if (match) {
+          const cap = Number(match[1]);
+          if (currentExposurePct !== undefined && budgetImpactPct !== undefined) {
+            const projected = currentExposurePct + budgetImpactPct;
+            pass = projected <= cap;
+            detail = `本次成交后预计仓位 ${projected.toFixed(2)}%，${pass ? "未超过" : "超过"}上限 ${cap}%`;
+          } else {
+            detail = "无法判定：缺少当前仓位或预算影响数据";
+          }
+        } else {
+          enforcement = "self";
+        }
+        const result: { [key: string]: JsonValue } = { ruleId: String(row.id), ruleText, enforcement, pass, detail };
+        disciplineReport.push(result);
+        if (enforcement === "hard" && pass === false) {
+          hardViolations.push(result);
+        }
+      }
+      if (hardViolations.length > 0) {
+        throw new Error(`纪律硬检查未通过，提案未生成：${JSON.stringify({ hardViolations })}`);
       }
       const expiresAt = new Date(now.getTime() + 24 * 60 * 60_000).toISOString();
       const proposal = new ProposalRepository(this.db).create({
@@ -478,10 +548,12 @@ export class ProposalDraftService {
         reason,
         evidence: [],
         ...(input.strategyRef ? { strategyRef: input.strategyRef } : {}),
-        disciplineReport: [],
+        disciplineReport,
         ...(input.invalidation ? { invalidation: input.invalidation } : {}),
         ...(input.stopLoss === undefined ? {} : { stopLoss: Number(input.stopLoss) }),
-        ...(input.budgetImpact === undefined ? {} : { budgetImpact: Number(input.budgetImpact) }),
+        ...(input.budgetImpact === undefined && budgetImpactPct === undefined
+          ? {}
+          : { budgetImpact: Number(input.budgetImpact ?? budgetImpactPct) }),
         confidence: "medium",
         expiresAt
       });

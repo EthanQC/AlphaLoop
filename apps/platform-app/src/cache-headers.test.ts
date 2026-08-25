@@ -432,6 +432,7 @@ const PROBES: Probe[] = [
   { module: "routes/feishu-callback.ts", method: "GET", path: "/feishu/card-callback", anonymous: true, expectStatus: 405 },
 
   { module: "routes/proposal.ts", method: "GET", path: "/proposal/prop1", expectStatus: 404 },
+  { module: "routes/proposal-create.ts", method: "POST", path: "/proposal/create", anonymous: true, expectStatus: 401 },
   { module: "routes/research.ts", method: "GET", path: "/research/rt1", expectStatus: 404 }
 ];
 

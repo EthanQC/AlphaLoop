@@ -205,6 +205,9 @@ function renderOriginalTextCard(proposal: ProposalDetailRow): Html {
   const confidence = proposal.confidence
     ? html`<div style="margin-top:4px;font-size:13px">置信度：${proposal.confidence}</div>`
     : trustedHtml("");
+  const budget = proposal.budgetImpact === null
+    ? "预算影响：币种或快照证据不足，无法核算"
+    : `预算影响：${proposal.budgetImpact.toFixed(1)}%`;
   return html`<section class="card w2 dt-w4">
     <h2>提案原文</h2>
     <div class="disc"><b class="mono">${proposal.symbol}</b> ${proposal.side} <span class="mono">${proposal.quantity}</span> 股 · ${proposal.orderType} · ${limitPrice}</div>
@@ -212,6 +215,7 @@ function renderOriginalTextCard(proposal: ProposalDetailRow): Html {
     ${invalidation}
     ${stopLoss}
     ${confidence}
+    <div style="margin-top:4px;font-size:13px">${budget}</div>
   </section>`;
 }
 
