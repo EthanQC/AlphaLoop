@@ -277,6 +277,42 @@ describe("seam test: a genuinely-generated report always satisfies its own compl
 });
 
 describe("Phase 4 Task 7: clustered news section (### 多源新闻（事件聚类）)", () => {
+  it("persists the same clustered events into the owner decision seam", () => {
+    const db = makeFixtureDb();
+    new MemberRepository(db).upsert({
+      id: "member_decision",
+      email: "decision@example.com",
+      displayName: "决策成员",
+      riskTags: [],
+      stockTags: [],
+      showPerformance: true,
+      status: "active",
+      createdAt: "2026-08-25T00:00:00.000Z"
+    });
+    db.prepare(`INSERT INTO stock_analysis_targets
+      (symbol,owner_id,active,created_at,updated_at)
+      VALUES ('NVDA.US','member_decision',1,'2026-08-25T00:00:00.000Z','2026-08-25T00:00:00.000Z')`).run();
+    db.prepare(`INSERT INTO news_events
+      (id,cluster_key,title_zh,summary_zh,impact_direction,impact_affected,impact_reason,
+       first_published_at,last_published_at,source_count,zh_source_count,created_at,updated_at)
+      VALUES ('event_decision','cluster:decision','英伟达公布财报','上调指引','bullish','["NVDA.US"]','财报',
+       '2026-08-25T10:00:00.000Z','2026-08-25T10:00:00.000Z',1,1,
+       '2026-08-25T10:00:00.000Z','2026-08-25T10:00:00.000Z')`).run();
+
+    const summary = scheduledReport.persistNewsDecisionsForReport(db, [{
+      id: "event_decision",
+      titleZh: "英伟达公布财报",
+      summaryZh: "上调指引",
+      impact: { direction: "bullish", affected: ["NVDA.US"], reason: "财报" },
+      lastPublishedAt: "2026-08-25T10:00:00.000Z",
+      sources: []
+    }], "2026-08-25T12:00:00.000Z");
+
+    expect(summary).toEqual({ owners: 1, events: 1, evaluations: 1, admitted: 1 });
+    expect(db.prepare(`SELECT decision_hint FROM news_decision_evaluations
+      WHERE owner_id = 'member_decision' AND event_id = 'event_decision'`).get()).toEqual({ decision_hint: "watch" });
+  });
+
   it("clusters the 3 fixture articles into 3 events and passes the full quality gate (sync + facts.numeric_match)", async () => {
     const { buildDailyFacts } = await import("./report-facts.mjs");
     const info = scheduledReport.resolveReportWindow("daily", "2026-07-14");

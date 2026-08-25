@@ -1,4 +1,5 @@
 import { normalizeSymbol } from "./report-data.mjs";
+import { NewsDecisionEvaluationRepository } from "../../../packages/shared-types/dist/index.js";
 
 export const DEFAULT_RELEVANCE_THRESHOLD = 60;
 export const DEFAULT_MATERIALITY_THRESHOLD = 40;
@@ -148,4 +149,84 @@ export function rankEvaluations(values) {
       || String(b.evaluatedAt).localeCompare(String(a.evaluatedAt))
       || String(a.eventId).localeCompare(String(b.eventId));
   });
+}
+
+/** @param {unknown} raw */
+function positionSymbols(raw) {
+  try {
+    const rows = JSON.parse(String(raw ?? "[]"));
+    return Array.isArray(rows)
+      ? rows.map((row) => normalizeSymbol(row?.symbol)).filter(Boolean)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** @param {import("node:sqlite").DatabaseSync} db @param {string} ownerId */
+function loadOwnerDecisionContext(db, ownerId) {
+  const targets = db.prepare(`
+    SELECT symbol FROM stock_analysis_targets
+    WHERE active = 1 AND (owner_id = ? OR owner_id = '__legacy_shared__')
+    ORDER BY symbol
+  `).all(ownerId).map((row) => String(row.symbol));
+  const thesisSymbols = db.prepare(`
+    SELECT DISTINCT symbol FROM theses
+    WHERE owner_id = ? AND status = 'active'
+    ORDER BY symbol
+  `).all(ownerId).map((row) => String(row.symbol));
+  const disciplineTexts = db.prepare(`
+    SELECT rule_text FROM discipline_rules
+    WHERE owner_id = ? AND enabled = 1
+    ORDER BY created_at DESC
+  `).all(ownerId).map((row) => String(row.rule_text));
+  const ownSnapshot = db.prepare(`
+    SELECT positions FROM official_paper_snapshots
+    WHERE owner_id = ? ORDER BY fetched_at DESC LIMIT 1
+  `).get(ownerId);
+  const fallbackSnapshot = ownSnapshot ?? db.prepare(`
+    SELECT positions FROM official_paper_snapshots
+    WHERE owner_id IS NULL ORDER BY fetched_at DESC LIMIT 1
+  `).get();
+  return {
+    holdings: positionSymbols(fallbackSnapshot?.positions),
+    targets,
+    strategySymbols: thesisSymbols,
+    disciplineTexts
+  };
+}
+
+/**
+ * @param {import("node:sqlite").DatabaseSync} db
+ * @param {Record<string, unknown>[]} events
+ * @param {{evaluatedAt?:string,engineVersion?:string}} options
+ */
+export function evaluateAndPersistNewsForOwners(db, events, options = {}) {
+  const evaluatedAt = options.evaluatedAt ?? new Date().toISOString();
+  const owners = db.prepare(`
+    SELECT id FROM members
+    WHERE status = 'active' AND id <> '__legacy_system__'
+    ORDER BY id
+  `).all().map((row) => String(row.id));
+  const repository = new NewsDecisionEvaluationRepository(db);
+  let evaluations = 0;
+  let admitted = 0;
+
+  for (const ownerId of owners) {
+    const context = loadOwnerDecisionContext(db, ownerId);
+    for (const event of events) {
+      const evaluation = evaluateNewsForOwner(event, context, {
+        ownerId,
+        evaluatedAt,
+        ...(options.engineVersion ? { engineVersion: options.engineVersion } : {})
+      });
+      repository.upsertEvaluation(evaluation);
+      evaluations += 1;
+      if (shouldShowEvaluation(evaluation)) {
+        admitted += 1;
+      }
+    }
+  }
+
+  return { owners: owners.length, events: events.length, evaluations, admitted };
 }

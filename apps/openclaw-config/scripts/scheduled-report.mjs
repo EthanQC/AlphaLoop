@@ -17,6 +17,7 @@ import { collectL1News, RSSHUB_ROUTES } from "./news-sources.mjs";
 import { buildEventFromCluster, clusterArticles } from "./news-engine.mjs";
 import { getDailyFacts, upsertEventWithSources } from "./news-store.mjs";
 import { createOpenclawSearchBackend, runL2TopicSearch, runL3DeepDive } from "./news-agent-search.mjs";
+import { evaluateAndPersistNewsForOwners } from "./news-relevance.mjs";
 import { selectDiverseNewsArticles, summarizeNewsSourceBreakdown } from "./report-news.mjs";
 import {
   assertOfficialPaperReportEnvironment,
@@ -2009,11 +2010,12 @@ function buildNewsEvents(articles, trackedSymbols) {
 }
 
 function persistNewsEvents(db, events) {
+  const persisted = [];
   for (const event of events) {
     if (!event?.clusterKey) {
       continue;
     }
-    upsertEventWithSources(
+    const receipt = upsertEventWithSources(
       db,
       {
         clusterKey: event.clusterKey,
@@ -2025,7 +2027,13 @@ function persistNewsEvents(db, events) {
       },
       event.sources ?? []
     );
+    persisted.push({ ...event, id: receipt.eventId });
   }
+  return persisted;
+}
+
+export function persistNewsDecisionsForReport(db, events, evaluatedAt = new Date().toISOString()) {
+  return evaluateAndPersistNewsForOwners(db, events, { evaluatedAt });
 }
 
 function hasCjkText(value) {
@@ -2598,8 +2606,8 @@ async function fetchRequiredReportMarketData(info, reportKind, db) {
   // platform news page share the same trading db/process host per Global
   // Constraints) - both render faces (this report, the platform's
   // listNewsEvents) read the SAME upserted rows.
-  const newsEvents = buildNewsEvents(combinedArticles, trackedSymbols);
-  persistNewsEvents(db, newsEvents);
+  const newsEvents = persistNewsEvents(db, buildNewsEvents(combinedArticles, trackedSymbols));
+  const newsDecisionSummary = persistNewsDecisionsForReport(db, newsEvents, fetchedAt);
 
   // Task 20: L3 deep-dive runs for BOTH kinds now, each at its own spec'd
   // budget (see L3_BUDGETS - §3.1 daily 5/3, §3.3 weekly 8/5).
@@ -2623,6 +2631,7 @@ async function fetchRequiredReportMarketData(info, reportKind, db) {
     newsSymbolLimit,
     marketNews,
     newsEvents,
+    newsDecisionSummary,
     newsSearchDegraded: newsSearch.degraded,
     newsSearchReason: newsSearch.reason,
     l3DeepDive,
