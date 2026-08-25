@@ -170,7 +170,7 @@ describe("Phase 4 Task 7 seam: collectL1News -> clusterArticles -> buildEventFro
     );
     expect(result.insertedSources).toBe(2);
 
-    const response = await fetch(`${baseUrl}/news`, { headers: { authorization: `Bearer ${token}` } });
+    const response = await fetch(`${baseUrl}/news?scope=all`, { headers: { authorization: `Bearer ${token}` } });
     expect(response.status).toBe(200);
     const body = await response.text();
 
@@ -188,7 +188,7 @@ describe("Phase 4 Task 7 seam: collectL1News -> clusterArticles -> buildEventFro
     expect(body).toContain("财联社");
     expect(body).toContain("华尔街见闻");
     // An impact badge (方向 label) is rendered.
-    expect(body).toMatch(/class="[uda]"[^>]*>(利好|利空|中性|待验证)</u);
+    expect(body).toMatch(/class="[uda]"[^>]*>(利好|利空|多空混合|方向不明)</u);
     // Both original links, each rendered as a safe external anchor.
     expect(body).toContain('href="https://cls.cn/telegraph/seam-100"');
     expect(body).toContain('href="https://wallstreetcn.com/live/seam-200"');
@@ -406,7 +406,9 @@ describe("seam: GET /news pages the 7-day window (measured 2.02 MB -> 86 KB on t
           titleZh: event.titleZh,
           summaryZh: event.summaryZh,
           impactDirection: event.impact.direction,
-          impactAffected: event.impact.affected,
+          // This pagination seam needs a populated, explicit macro filter.
+          // Empty affected-symbol lists are no longer treated as macro news.
+          impactAffected: ["宏观"],
           impactReason: event.impact.reason
         },
         event.sources
@@ -431,7 +433,9 @@ describe("seam: GET /news pages the 7-day window (measured 2.02 MB -> 86 KB on t
   });
 
   async function readPage(query: string): Promise<{ body: string; cards: number }> {
-    const response = await fetch(`${baseUrl}/news${query}`, { headers: { authorization: `Bearer ${token}` } });
+    const params = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query);
+    params.set("scope", "all");
+    const response = await fetch(`${baseUrl}/news?${params.toString()}`, { headers: { authorization: `Bearer ${token}` } });
     expect(response.status).toBe(200);
     const body = await response.text();
     return { body, cards: body.split('<section class="card w2 dt-w2">').length - 1 };
@@ -490,6 +494,6 @@ describe("seam: GET /news pages the 7-day window (measured 2.02 MB -> 86 KB on t
     // Every bulk item implicates no ticker, so 宏观 matches all of them: the
     // filter narrows the SET, the page size slices what is left, and the pager's
     // links carry the filter forward rather than silently dropping it.
-    expect(body).toContain("/news?topic=%E5%AE%8F%E8%A7%82&amp;page=2");
+    expect(body).toContain("/news?topic=%E5%AE%8F%E8%A7%82&amp;scope=all&amp;page=2");
   });
 });

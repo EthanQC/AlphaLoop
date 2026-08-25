@@ -135,12 +135,33 @@ function renderFilterChip(label: string, href: string, active: boolean): Html {
   return html`<a href="${href}" style="display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;margin:0 8px 8px 0;${extraStyle}">${label}</a>`;
 }
 
-function renderFilterChipsCard(symbols: readonly string[], activeSymbol: string | null, activeTopic: string | null): Html {
+function filterHref(params: Record<string, string | null>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value) {
+      query.set(key, value);
+    }
+  }
+  const suffix = query.toString();
+  return suffix ? `/news?${suffix}` : "/news";
+}
+
+function renderFilterChipsCard(
+  symbols: readonly string[],
+  activeSymbol: string | null,
+  activeTopic: string | null,
+  scope: "decision" | "all"
+): Html {
   const isAll = !activeSymbol && !activeTopic;
   const chips = [
-    renderFilterChip("全部", "/news", isAll),
-    renderFilterChip("宏观", "/news?topic=宏观", activeTopic === "宏观"),
-    ...symbols.map((symbol) => renderFilterChip(symbol, `/news?symbol=${encodeURIComponent(symbol)}`, activeSymbol === symbol))
+    renderFilterChip("与我相关", "/news", scope === "decision" && isAll),
+    renderFilterChip("全部证据", "/news?scope=all", scope === "all" && isAll),
+    renderFilterChip("宏观", filterHref({ topic: "宏观", scope: scope === "all" ? "all" : null }), activeTopic === "宏观"),
+    ...symbols.map((symbol) => renderFilterChip(
+      symbol,
+      filterHref({ symbol, scope: scope === "all" ? "all" : null }),
+      activeSymbol === symbol
+    ))
   ];
   return html`<section class="card w2 dt-w4">
     <h2>筛选</h2>
@@ -152,11 +173,13 @@ function renderFilterChipsCard(symbols: readonly string[], activeSymbol: string 
 // Event cards
 // ---------------------------------------------------------------------------
 
-const DIRECTION_LABELS: Record<Exclude<ImpactDirection, null>, string> = {
+const DIRECTION_LABELS: Record<string, string> = {
   bullish: "利好",
   bearish: "利空",
-  neutral: "中性",
-  unknown: "待验证"
+  mixed: "多空混合",
+  unclear: "方向不明",
+  neutral: "方向不明",
+  unknown: "方向不明"
 };
 
 // Direction color per plan ("direction color .u/.d/neutral"): bullish->up
@@ -175,8 +198,9 @@ function directionClass(direction: ImpactDirection): "u" | "d" | "a" {
 }
 
 function renderImpactBadge(event: NewsEventRow): Html {
-  const cls = directionClass(event.impactDirection);
-  const label = DIRECTION_LABELS[event.impactDirection ?? "unknown"];
+  const direction = event.decisionDirection ?? event.impactDirection;
+  const cls = directionClass(direction === "mixed" || direction === "unclear" ? "unknown" : direction);
+  const label = DIRECTION_LABELS[direction ?? "unknown"];
   return html`<span class="${cls}" style="display:inline-flex;align-items:center;border:1px solid currentColor;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:600">${label}</span>`;
 }
 
@@ -277,6 +301,7 @@ function renderEventCard(event: NewsEventRow, now: Date): Html {
   return html`<section class="card w2 dt-w2">
     <h2>${event.titleZh}${renderImpactBadge(event)}</h2>
     <div style="margin-bottom:8px">${renderAffectedChips(event.impactAffected)}</div>
+    ${event.whyShown ? html`<p style="font-size:12.5px;color:var(--accent);margin-bottom:8px">为什么给你看：${event.whyShown}</p>` : ""}
     ${reason ? html`<p style="font-size:12.5px;color:var(--sub);margin-bottom:8px">${reason}</p>` : ""}
     ${summary ? html`<p style="font-size:13px;color:var(--ink);white-space:pre-line;margin-bottom:10px">${summary}</p>` : ""}
     <div>${sources}</div>
@@ -325,13 +350,16 @@ function resolvePageState(total: number, raw: string | null): PageState {
 
 /** Keeps the active symbol/topic filter across a page step - a pager that drops
  * the filter would silently widen what the reader is looking at. */
-function pageHref(page: number, activeSymbol: string | null, activeTopic: string | null): string {
+function pageHref(page: number, activeSymbol: string | null, activeTopic: string | null, scope: "decision" | "all"): string {
   const params = new URLSearchParams();
   if (activeSymbol) {
     params.set("symbol", activeSymbol);
   }
   if (activeTopic) {
     params.set("topic", activeTopic);
+  }
+  if (scope === "all") {
+    params.set("scope", "all");
   }
   if (page > 1) {
     params.set("page", String(page));
@@ -347,11 +375,17 @@ function renderPagerLink(label: string, href: string | null): Html {
   return html`<a href="${href}" style="display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;margin:0 8px 8px 0;background:var(--card);color:var(--ink)">${label}</a>`;
 }
 
-function renderPagerCard(state: PageState, shown: number, activeSymbol: string | null, activeTopic: string | null): Html {
+function renderPagerCard(
+  state: PageState,
+  shown: number,
+  activeSymbol: string | null,
+  activeTopic: string | null,
+  scope: "decision" | "all"
+): Html {
   const first = state.total === 0 ? 0 : state.offset + 1;
   const last = state.offset + shown;
-  const prev = state.page > 1 ? pageHref(state.page - 1, activeSymbol, activeTopic) : null;
-  const next = state.page < state.pageCount ? pageHref(state.page + 1, activeSymbol, activeTopic) : null;
+  const prev = state.page > 1 ? pageHref(state.page - 1, activeSymbol, activeTopic, scope) : null;
+  const next = state.page < state.pageCount ? pageHref(state.page + 1, activeSymbol, activeTopic, scope) : null;
   return html`<section class="card w2 dt-w4">
     <h2>翻页</h2>
     <p style="font-size:12.5px;color:var(--sub);margin-bottom:8px">近 ${WINDOW_DAYS} 天共 ${String(state.total)} 件事件，当前第 ${String(state.page)}/${String(state.pageCount)} 页（第 ${String(first)}-${String(last)} 件，按最近发布时间倒序）。筛选先生效，再分页。</p>
@@ -369,7 +403,8 @@ function renderNewsBody(
   activeSymbol: string | null,
   activeTopic: string | null,
   now: Date,
-  state: PageState
+  state: PageState,
+  scope: "decision" | "all"
 ): Html {
   const cards = events.length > 0
     ? joinHtml(events.map((event) => renderEventCard(event, now)))
@@ -377,10 +412,10 @@ function renderNewsBody(
   // The pager is omitted when the whole filtered window fits on one page -
   // "第 1/1 页" next to two dead arrows is noise, not navigation.
   const pager = state.pageCount > 1
-    ? html`<div class="bento" style="margin-top:10px">${renderPagerCard(state, events.length, activeSymbol, activeTopic)}</div>`
+    ? html`<div class="bento" style="margin-top:10px">${renderPagerCard(state, events.length, activeSymbol, activeTopic, scope)}</div>`
     : html``;
 
-  return html`<div class="bento">${renderFilterChipsCard(symbols, activeSymbol, activeTopic)}</div>
+  return html`<div class="bento">${renderFilterChipsCard(symbols, activeSymbol, activeTopic, scope)}</div>
     ${pager}
     <div class="bento" style="margin-top:10px">${cards}</div>
     ${pager}`;
@@ -396,10 +431,13 @@ export function renderNewsPage(
   const now = currentNow(deps);
   const activeSymbol = url.searchParams.get("symbol");
   const activeTopic = url.searchParams.get("topic");
+  const scope: "decision" | "all" = url.searchParams.get("scope") === "all" ? "all" : "decision";
 
   const sinceIso = new Date(now.getTime() - WINDOW_MS).toISOString();
   const filters = {
     sinceIso,
+    ownerId: member.id,
+    scope,
     ...(activeSymbol ? { symbol: activeSymbol } : {}),
     ...(activeTopic ? { topic: activeTopic } : {})
   };
@@ -429,7 +467,7 @@ export function renderNewsPage(
     // event with no known time is never on this page in the first place.
     dataAsOf: summary.latestPublishedAt ? describeDataInstant(summary.latestPublishedAt, now) : null,
     degraded: [],
-    bodyHtml: renderNewsBody(events, symbols, activeSymbol, activeTopic, now, state),
+    bodyHtml: renderNewsBody(events, symbols, activeSymbol, activeTopic, now, state, scope),
     nonce,
     now
   });

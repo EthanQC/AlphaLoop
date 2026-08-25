@@ -61,10 +61,18 @@ export interface NewsEventRow {
   createdAt: string;
   updatedAt: string;
   sources: NewsEventSourceRow[];
+  relevanceScore?: number;
+  materialityScore?: number;
+  decisionDirection?: "bullish" | "bearish" | "mixed" | "unclear";
+  decisionConfidence?: "low" | "medium" | "high";
+  whyShown?: string;
+  decisionHint?: "action" | "watch" | "quiet";
 }
 
 export interface ListNewsEventsFilters {
   sinceIso: string;
+  ownerId?: string | undefined;
+  scope?: "decision" | "all" | undefined;
   symbol?: string | undefined;
   topic?: string | undefined;
   /**
@@ -118,7 +126,23 @@ function mapEventRow(row: Record<string, unknown>): NewsEventRow {
     zhSourceCount: Number(row.zh_source_count),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
-    sources: []
+    sources: [],
+    ...(row.relevance_score === null || row.relevance_score === undefined
+      ? {}
+      : { relevanceScore: Number(row.relevance_score) }),
+    ...(row.materiality_score === null || row.materiality_score === undefined
+      ? {}
+      : { materialityScore: Number(row.materiality_score) }),
+    ...(row.decision_direction === null || row.decision_direction === undefined
+      ? {}
+      : { decisionDirection: String(row.decision_direction) as NonNullable<NewsEventRow["decisionDirection"]> }),
+    ...(row.decision_confidence === null || row.decision_confidence === undefined
+      ? {}
+      : { decisionConfidence: String(row.decision_confidence) as NonNullable<NewsEventRow["decisionConfidence"]> }),
+    ...(row.why_shown === null || row.why_shown === undefined ? {} : { whyShown: String(row.why_shown) }),
+    ...(row.decision_hint === null || row.decision_hint === undefined
+      ? {}
+      : { decisionHint: String(row.decision_hint) as NonNullable<NewsEventRow["decisionHint"]> })
   };
 }
 
@@ -157,7 +181,7 @@ function mapSourceRow(row: Record<string, unknown>): NewsEventSourceRow {
  */
 export function listNewsEvents(db: DatabaseSync, filters: ListNewsEventsFilters): NewsEventRow[] {
   const { limit, offset } = filters;
-  const { where, params } = buildWindowQuery(filters);
+  const { from, selectDecision, where, params } = buildWindowQuery(filters);
 
   // LIMIT/OFFSET is appended only when a page size was asked for, so a caller
   // that wants the whole window still gets the whole window. `ORDER BY
@@ -172,7 +196,7 @@ export function listNewsEvents(db: DatabaseSync, filters: ListNewsEventsFilters)
     : [];
 
   const rows = db
-    .prepare(`SELECT * FROM news_events WHERE ${where} ORDER BY last_published_at DESC, id DESC${pageClause}`)
+    .prepare(`SELECT n.*${selectDecision} FROM ${from} WHERE ${where} ORDER BY n.last_published_at DESC, n.id DESC${pageClause}`)
     .all(...params, ...pageParams) as Array<Record<string, unknown>>;
 
   const events = rows.map(mapEventRow);
@@ -202,21 +226,37 @@ export function listNewsEvents(db: DatabaseSync, filters: ListNewsEventsFilters)
 
 /** The shared WHERE clause of every query in this module - one definition, so a
  * page, its total and its timestamp can never be computed over different sets. */
-function buildWindowQuery(filters: ListNewsEventsFilters): { where: string; params: string[] } {
-  const { sinceIso, symbol, topic } = filters;
-  const conditions = ["last_published_at IS NOT NULL", "last_published_at >= ?"];
-  const params: string[] = [sinceIso];
+function buildWindowQuery(filters: ListNewsEventsFilters): { from: string; selectDecision: string; where: string; params: string[] } {
+  const { sinceIso, symbol, topic, ownerId, scope } = filters;
+  const personalized = Boolean(ownerId) && scope !== "all";
+  const withOwnerEvaluation = Boolean(ownerId);
+  const from = withOwnerEvaluation
+    ? `news_events n ${personalized ? "JOIN" : "LEFT JOIN"} news_decision_evaluations d
+       ON d.event_id = n.id AND d.owner_id = ?`
+    : "news_events n";
+  const selectDecision = withOwnerEvaluation
+    ? `, d.relevance_score, d.materiality_score, d.direction AS decision_direction,
+       d.confidence AS decision_confidence, d.why_shown, d.decision_hint`
+    : "";
+  const conditions = ["n.last_published_at IS NOT NULL", "n.last_published_at >= ?"];
+  const params: string[] = [...(ownerId ? [ownerId] : []), sinceIso];
+
+  if (personalized) {
+    conditions.push("d.relevance_score >= 60", "d.materiality_score >= 40", "d.why_shown <> ''");
+  }
 
   if (symbol) {
-    conditions.push("impact_affected LIKE ?");
+    conditions.push("n.impact_affected LIKE ?");
     params.push(`%"${symbol}"%`);
   }
   if (topic === "宏观") {
-    conditions.push("(impact_affected = '[]' OR impact_affected LIKE ?)");
+    conditions.push(withOwnerEvaluation
+      ? "(n.impact_affected LIKE ? OR d.matched_reasons LIKE '%美联储%' OR d.matched_reasons LIKE '%系统性%' OR d.matched_reasons LIKE '%政府%')"
+      : "n.impact_affected LIKE ?");
     params.push(`%"宏观"%`);
   }
 
-  return { where: conditions.join(" AND "), params };
+  return { from, selectDecision, where: conditions.join(" AND "), params };
 }
 
 /**
@@ -226,9 +266,9 @@ function buildWindowQuery(filters: ListNewsEventsFilters): { where: string; para
  * reader pages backwards. Ignores `limit`/`offset` by construction.
  */
 export function summarizeNewsEventWindow(db: DatabaseSync, filters: ListNewsEventsFilters): NewsEventWindowSummary {
-  const { where, params } = buildWindowQuery(filters);
+  const { from, where, params } = buildWindowQuery(filters);
   const row = db
-    .prepare(`SELECT COUNT(*) AS total, MAX(last_published_at) AS latest FROM news_events WHERE ${where}`)
+    .prepare(`SELECT COUNT(*) AS total, MAX(n.last_published_at) AS latest FROM ${from} WHERE ${where}`)
     .get(...params) as { total?: unknown; latest?: unknown } | undefined;
   return {
     total: Number(row?.total ?? 0),

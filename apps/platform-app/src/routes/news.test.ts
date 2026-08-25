@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { ApiTokenRepository, createId, MemberRepository, migrate, type Member } from "@packages/shared-types";
+import { ApiTokenRepository, createId, MemberRepository, migrate, NewsDecisionEvaluationRepository, type Member } from "@packages/shared-types";
 
 import { createPlatformServer } from "../server.js";
 
@@ -46,6 +46,22 @@ function insertEvent(
     now,
     now
   );
+  new NewsDecisionEvaluationRepository(db).upsertEvaluation({
+    eventId: id,
+    ownerId: "member_1",
+    relevanceScore: 80,
+    materialityScore: 60,
+    direction: opts.impactDirection === "bullish" || opts.impactDirection === "bearish"
+      ? opts.impactDirection
+      : "unclear",
+    confidence: "medium",
+    affectedSymbols: opts.impactAffected ?? [],
+    matchedReasons: ["测试相关事件"],
+    whyShown: "与你的持仓或标的池相关",
+    decisionHint: "watch",
+    engineVersion: "decision-v1",
+    evaluatedAt: opts.lastPublishedAt ?? now
+  });
   return id;
 }
 
@@ -176,6 +192,61 @@ describe("news route (GET /news)", () => {
     expect(body).not.toContain("近 7 天没有聚类到任何新闻事件。");
   });
 
+  it("defaults to owner-relevant events and keeps low-relevance evidence behind scope=all", async () => {
+    const relevant = insertEvent(db, {
+      clusterKey: "relevant-nvda",
+      titleZh: "英伟达公布财报",
+      impactDirection: "neutral",
+      impactAffected: ["NVDA.US"],
+      lastPublishedAt: "2026-07-14T10:00:00.000Z"
+    });
+    const irrelevant = insertEvent(db, {
+      clusterKey: "irrelevant-earthquake",
+      titleZh: "巴布亚新几内亚发生5.4级地震",
+      impactDirection: "neutral",
+      impactAffected: [],
+      lastPublishedAt: "2026-07-14T09:00:00.000Z"
+    });
+    const evaluations = new NewsDecisionEvaluationRepository(db);
+    evaluations.upsertEvaluation({
+      eventId: relevant,
+      ownerId: "member_1",
+      relevanceScore: 95,
+      materialityScore: 80,
+      direction: "unclear",
+      confidence: "high",
+      affectedSymbols: ["NVDA.US"],
+      matchedReasons: ["持仓 NVDA.US"],
+      whyShown: "直接影响你的 NVDA.US 持仓",
+      decisionHint: "action",
+      engineVersion: "decision-v1",
+      evaluatedAt: "2026-07-14T10:05:00.000Z"
+    });
+    evaluations.upsertEvaluation({
+      eventId: irrelevant,
+      ownerId: "member_1",
+      relevanceScore: 5,
+      materialityScore: 10,
+      direction: "unclear",
+      confidence: "low",
+      affectedSymbols: [],
+      matchedReasons: [],
+      whyShown: "",
+      decisionHint: "quiet",
+      engineVersion: "decision-v1",
+      evaluatedAt: "2026-07-14T09:05:00.000Z"
+    });
+
+    const defaultBody = await (await fetch(`${baseUrl}/news`, { headers: { authorization: `Bearer ${token}` } })).text();
+    expect(defaultBody).toContain("英伟达公布财报");
+    expect(defaultBody).toContain("为什么给你看：直接影响你的 NVDA.US 持仓");
+    expect(defaultBody).not.toContain("巴布亚新几内亚发生5.4级地震");
+
+    const archiveBody = await (await fetch(`${baseUrl}/news?scope=all`, { headers: { authorization: `Bearer ${token}` } })).text();
+    expect(archiveBody).toContain("英伟达公布财报");
+    expect(archiveBody).toContain("巴布亚新几内亚发生5.4级地震");
+  });
+
   it("renders a javascript: source URL as plain text, never as a clickable href (2026-07 audit: defense-in-depth against a non-http(s) URL from an external RSS/LLM source)", async () => {
     const eventId = insertEvent(db, {
       clusterKey: "malicious-source",
@@ -237,6 +308,20 @@ describe("news route (GET /news)", () => {
       lastPublishedAt: "2026-07-14T08:00:00.000Z"
     });
     insertSource(db, { eventId: macroEvent, origin: "rsshub-cls", publisher: "财联社", url: "https://cls.cn/telegraph/2", titleRaw: "FOMC minutes", publishedAt: "2026-07-14T08:00:00.000Z", lang: "zh" });
+    new NewsDecisionEvaluationRepository(db).upsertEvaluation({
+      eventId: macroEvent,
+      ownerId: "member_1",
+      relevanceScore: 75,
+      materialityScore: 90,
+      direction: "unclear",
+      confidence: "medium",
+      affectedSymbols: [],
+      matchedReasons: ["美联储与利率路径可能系统性影响估值和风险偏好"],
+      whyShown: "美联储政策可能系统性影响你的持仓",
+      decisionHint: "watch",
+      engineVersion: "decision-v1",
+      evaluatedAt: "2026-07-14T08:05:00.000Z"
+    });
     const stockEvent = insertEvent(db, {
       clusterKey: "stock-event",
       titleZh: "微软云业务增长更新",

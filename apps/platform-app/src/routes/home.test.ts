@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ApiTokenRepository,
   CircuitBreakerRepository,
+  DecisionBriefRepository,
   MemberRepository,
   MonthlyReviewRepository,
   createId,
@@ -159,6 +160,44 @@ describe("home route (GET /)", () => {
     expect(nonceMatch).not.toBeNull();
     const body = await response.text();
     expect(body).toContain(`nonce="${nonceMatch?.[1]}"`);
+  });
+
+  it("renders the owner decision before research and explains why every important event is shown", async () => {
+    const { member, token } = seedMemberWithToken();
+    new DecisionBriefRepository(db).replaceBrief({
+      id: "brief_today",
+      ownerId: member.id,
+      marketDate: "2026-07-14",
+      status: "watch",
+      headline: "今日有 1 项需要观察",
+      summary: "暂不调整仓位。",
+      confidence: "high",
+      dataAsOf: "2026-07-14T11:55:00.000Z",
+      sourceHealth: { finnhub: "ok" },
+      degradedReasons: [],
+      createdAt: "2026-07-14T12:00:00.000Z",
+      items: [{
+        id: "item_today",
+        kind: "event",
+        rank: 0,
+        title: "英伟达公布财报",
+        whyShown: "直接影响你的 NVDA.US 持仓",
+        affectedSymbols: ["NVDA.US"],
+        direction: "mixed",
+        confidence: "high",
+        actionHint: "观察盘前指引",
+        evidenceRefs: ["event_nvda"]
+      }]
+    });
+
+    const response = await authed("/", token);
+    const body = await response.text();
+
+    expect(body).toContain("今日决策");
+    expect(body).toContain("今日有 1 项需要观察");
+    expect(body).toContain("为什么给你看：直接影响你的 NVDA.US 持仓");
+    expect(body).toContain("观察盘前指引");
+    expect(body.indexOf("今日决策")).toBeLessThan(body.indexOf("开始研究"));
   });
 
   it("omits the degradation banner by default (no snapshot at all)", async () => {

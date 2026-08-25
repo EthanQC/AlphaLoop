@@ -103,6 +103,7 @@ import {
 } from "@packages/shared-types";
 
 import { loadOwnerReviews, type TypedMonthlyReview } from "../data/monthly-review.js";
+import { loadTodayDecision, type TodayDecision } from "../data/decision.js";
 import {
   loadAlertEventsInSession,
   loadDisciplineRules,
@@ -169,6 +170,19 @@ const ENFORCEMENT_LABELS: Record<string, string> = {
   hard: "代码强制",
   proposal_check: "提案检查",
   self: "自我约束"
+};
+
+const DECISION_STATUS_LABELS: Record<string, string> = {
+  action: "需要行动",
+  watch: "继续观察",
+  quiet: "无新增动作"
+};
+
+const DECISION_DIRECTION_LABELS: Record<string, string> = {
+  bullish: "利好",
+  bearish: "利空",
+  mixed: "多空混合",
+  unclear: "方向不明"
 };
 
 function sendHtml(res: ServerResponse, status: number, body: string): void {
@@ -252,6 +266,44 @@ function computeDailyChange(
   }
 
   return { changeDisplay: formatSignedPercent(pct), changeClass: pct >= 0 ? "u" : "d" };
+}
+
+function renderDecisionItem(item: TodayDecision["items"][number]): Html {
+  const direction = item.direction
+    ? html`<span class="pill">${DECISION_DIRECTION_LABELS[item.direction] ?? item.direction}</span>`
+    : trustedHtml("");
+  const symbols = item.affectedSymbols.length > 0
+    ? html`<span class="mono" style="font-size:12px;color:var(--sub)">${item.affectedSymbols.join(" · ")}</span>`
+    : trustedHtml("");
+  return html`<div style="padding:10px 0;border-bottom:1px dashed var(--line)">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <b style="font-size:15px">${item.title}</b>${direction}${symbols}
+    </div>
+    <p style="font-size:13px;color:var(--sub);margin:5px 0 0">为什么给你看：${item.whyShown}</p>
+    ${item.actionHint ? html`<p style="font-size:13px;margin:4px 0 0">建议：${item.actionHint}</p>` : trustedHtml("")}
+  </div>`;
+}
+
+function renderTodayDecisionBlock(decision: TodayDecision | null): Html {
+  if (!decision) {
+    return html`<section class="card w2 dt-w4">
+      <h2>今日决策</h2>
+      ${renderEmptyState(
+        "今天的决策卡尚未生成。",
+        "系统会在每个美股交易日开盘前约 90 分钟检查持仓、标的池和系统性事件；生成失败会明确告警，不会伪装成无事发生。"
+      )}
+    </section>`;
+  }
+  const statusLabel = DECISION_STATUS_LABELS[decision.status] ?? decision.status;
+  const statusClass = decision.status === "action" ? "warn" : decision.status === "quiet" ? "ok" : "";
+  const items = [...decision.events, ...decision.risks, ...decision.todos];
+  return html`<section class="card w2 dt-w4">
+    <h2>今日决策 <span class="pill ${statusClass}">${statusLabel}</span></h2>
+    <h3 style="font-size:22px;line-height:1.35;margin:2px 0 6px">${decision.headline}</h3>
+    <p style="font-size:15px;line-height:1.7;color:var(--sub)">${decision.summary}</p>
+    ${items.length > 0 ? joinHtml(items.map(renderDecisionItem)) : trustedHtml("")}
+    <p class="mono" style="font-size:11px;color:var(--sub);margin-top:10px">数据截至 ${decision.dataAsOf ?? "未知"} · 置信度 ${decision.confidence}</p>
+  </section>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -715,6 +767,7 @@ function renderMonthlyReviewBlock(latestReview: TypedMonthlyReview | null): Html
 // ---------------------------------------------------------------------------
 
 interface HomeBodyData {
+  decision: TodayDecision | null;
   snapshot: OwnerSnapshot | null;
   previousDay: OwnerSnapshot | null;
   freshness: Freshness;
@@ -738,6 +791,9 @@ interface HomeBodyData {
 function renderHomeBody(data: HomeBodyData): Html {
   return html`${renderCircuitBreakerBanner(data.circuitPausedUntil)}
     <div class="bento">
+      ${renderTodayDecisionBlock(data.decision)}
+    </div>
+    <div class="bento" style="margin-top:10px">
       ${renderStartResearchBlock(data.recentResearch)}
     </div>
     <div class="bento" style="margin-top:10px">
@@ -770,6 +826,7 @@ export function renderHomePage(
   const now = currentNow(deps);
 
   const snapshot = loadLatestSnapshotForOwner(deps.db, member.id);
+  const decision = loadTodayDecision(deps.db, member.id);
   const previousDay = loadPreviousDaySnapshotForOwner(deps.db, member.id, now);
   const snapshotSeries = loadSnapshotSeriesForOwner(deps.db, member.id, SPARKLINE_POINT_LIMIT);
   const proposals = loadPendingProposals(deps.db, member.id);
@@ -811,7 +868,7 @@ export function renderHomePage(
     : null;
 
   const page = renderPage({
-    title: "首页",
+    title: "今日",
     nav: "home",
     member: { displayName: member.displayName },
     freshness,
@@ -823,13 +880,16 @@ export function renderHomePage(
     // content (提醒 / 待确认提案 / 纪律遵守), so it says the data time is
     // unknown and why - the request clock alone would be the pre-fix shape
     // this whole change exists to end.
-    dataAsOf: snapshot
+    dataAsOf: decision?.dataAsOf
+      ? describeDataInstant(decision.dataAsOf, now)
+      : snapshot
       ? describeDataInstant(snapshot.fetchedAt, now)
       : latestDaily
         ? describeDataDay(latestDaily.date, now)
         : unknownDataTime("还没有模拟盘快照，也没有任何一期日报"),
     degraded,
     bodyHtml: renderHomeBody({
+      decision,
       snapshot,
       previousDay,
       freshness,

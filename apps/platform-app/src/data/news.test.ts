@@ -98,7 +98,7 @@ describe("listNewsEvents", () => {
     expect(events[0]?.titleZh).toBe("苹果相关事件");
   });
 
-  it("filters by topic='宏观' matching an empty impact_affected OR an explicit '宏观' entry", () => {
+  it("filters by topic='宏观' only when macro impact is explicit", () => {
     const db = memoryDb();
     insertEvent(db, { clusterKey: "macro-empty", titleZh: "宏观空标的事件", impactAffected: [], lastPublishedAt: "2026-07-14T00:00:00.000Z" });
     insertEvent(db, { clusterKey: "macro-explicit", titleZh: "宏观显式标记事件", impactAffected: ["宏观"], lastPublishedAt: "2026-07-14T00:00:00.000Z" });
@@ -106,7 +106,7 @@ describe("listNewsEvents", () => {
 
     const events = listNewsEvents(db, { sinceIso: "2026-07-07T00:00:00.000Z", topic: "宏观" });
 
-    expect(events.map((event) => event.titleZh).sort()).toEqual(["宏观显式标记事件", "宏观空标的事件"].sort());
+    expect(events.map((event) => event.titleZh)).toEqual(["宏观显式标记事件"]);
   });
 
   it("attaches each event's sources, ordered by created_at ascending", () => {
