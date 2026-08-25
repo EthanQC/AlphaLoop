@@ -124,4 +124,54 @@ describe("owner-scoped control services", () => {
     })).toThrow(/熔断/u);
     expect(db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE category='control'").get()).toEqual({ count: 1 });
   });
+
+  it("checks a single-position cap against that symbol and treats sells as risk-reducing", () => {
+    const db = dbWithMembers();
+    db.prepare(`INSERT INTO official_paper_snapshots
+      (id,fetched_at,reason,net_assets,total_cash,market_value,positions,raw,owner_id)
+      VALUES ('snapshot_a','2026-08-25T00:55:00.000Z','manual',100000,45000,55000,?,?, 'member_a')`).run(
+      JSON.stringify([
+        { symbol: "AAPL.US", quantity: 100, price: 500, currency: "USD" },
+        { symbol: "NVDA.US", quantity: 20, price: 100, currency: "USD" }
+      ]),
+      JSON.stringify({ primaryAsset: { currency: "USD" } })
+    );
+    new StrategyService(db).createRule("member_a", {
+      ruleText: "单票仓位不超过总资产 5%",
+      enforcement: "hard"
+    });
+    const service = new ProposalDraftService(db, () => new Date("2026-08-25T01:00:00.000Z"));
+
+    const buy = service.create("member_a", {
+      symbol: "NVDA",
+      side: "buy",
+      quantity: 10,
+      orderType: "limit",
+      limitPrice: 100,
+      reason: "单票仓位从 2% 增至 3%"
+    });
+    const sell = service.create("member_a", {
+      symbol: "NVDA",
+      side: "sell",
+      quantity: 10,
+      orderType: "limit",
+      limitPrice: 100,
+      reason: "单票仓位从 2% 降至 1%"
+    });
+
+    expect(buy.disciplineReport).toEqual(expect.arrayContaining([
+      expect.objectContaining({ pass: true, detail: expect.stringContaining("3.00%") })
+    ]));
+    expect(sell.disciplineReport).toEqual(expect.arrayContaining([
+      expect.objectContaining({ pass: true, detail: expect.stringContaining("1.00%") })
+    ]));
+    expect(() => service.create("member_a", {
+      symbol: "NVDA",
+      side: "buy",
+      quantity: 40,
+      orderType: "limit",
+      limitPrice: 100,
+      reason: "单票仓位会从 2% 增至 6%"
+    })).toThrow(/纪律硬检查未通过/u);
+  });
 });

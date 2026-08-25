@@ -494,6 +494,33 @@ export interface ProposalDraftInput {
   strategyRef?: string;
 }
 
+interface PositionCapRule {
+  cap: number;
+  scope: "symbol" | "portfolio";
+}
+
+function parsePositionCapRule(ruleText: string): PositionCapRule | null {
+  if (!/仓位|单票|个股|标的/u.test(ruleText)) {
+    return null;
+  }
+  const match = /(?:不超过|不得超过|上限(?:为|是)?|[≤<]=?)\s*(?:总资产(?:的)?\s*)?(\d+(?:\.\d+)?)\s*%/u.exec(ruleText);
+  if (!match?.[1]) {
+    return null;
+  }
+  const cap = Number(match[1]);
+  if (!Number.isFinite(cap) || cap <= 0) {
+    return null;
+  }
+  const singlePosition = /单票|个股|单一(?:股票|标的)|单个(?:股票|标的)/u.test(ruleText);
+  return { cap, scope: singlePosition ? "symbol" : "portfolio" };
+}
+
+function positionMarketValue(position: Record<string, unknown>): number {
+  const price = Number(position.price ?? position.costPrice);
+  const quantity = Number(position.quantity);
+  return Number.isFinite(price) && Number.isFinite(quantity) ? price * quantity : Number.NaN;
+}
+
 export class ProposalDraftService {
   constructor(private readonly db: DatabaseSync, private readonly now: () => Date = () => new Date()) {}
 
@@ -546,15 +573,20 @@ export class ProposalDraftService {
         const currency = String(position.currency ?? reportingCurrency).toUpperCase();
         return currency === reportingCurrency;
       });
-      const sameCurrencyMarketValue = sameCurrencyPositions
-        ? positions.reduce((sum, position) => {
-            const price = Number(position.price ?? position.costPrice ?? 0);
-            const held = Number(position.quantity ?? 0);
-            return Number.isFinite(price) && Number.isFinite(held) ? sum + price * held : sum;
-          }, 0)
+      const positionValues = positions.map(positionMarketValue);
+      const sameCurrencyMarketValue = sameCurrencyPositions && positionValues.every(Number.isFinite)
+        ? positionValues.reduce((sum, value) => sum + value, 0)
+        : Number.NaN;
+      const symbolPositions = positions.filter((position) => normalizeSymbol(position.symbol) === symbol);
+      const symbolMarketValue = sameCurrencyPositions
+        && symbolPositions.map(positionMarketValue).every(Number.isFinite)
+        ? symbolPositions.reduce((sum, position) => sum + positionMarketValue(position), 0)
         : Number.NaN;
       const currentExposurePct = netAssets !== null && netAssets > 0 && Number.isFinite(sameCurrencyMarketValue)
         ? (sameCurrencyMarketValue / netAssets) * 100
+        : undefined;
+      const currentSymbolExposurePct = netAssets !== null && netAssets > 0 && Number.isFinite(symbolMarketValue)
+        ? (symbolMarketValue / netAssets) * 100
         : undefined;
       const budgetImpactPct = netAssets !== null && netAssets > 0 && input.limitPrice !== undefined && orderCurrency === reportingCurrency
         ? (quantity * Number(input.limitPrice) / netAssets) * 100
@@ -563,19 +595,20 @@ export class ProposalDraftService {
         WHERE owner_id=? AND enabled=1 ORDER BY created_at`).all(actorId) as Array<Record<string, unknown>>;
       const disciplineReport: Array<{ [key: string]: JsonValue }> = [];
       const hardViolations: Array<{ [key: string]: JsonValue }> = [];
-      const positionPattern = /仓位\s*[≤<=]+\s*(\d+(?:\.\d+)?)%/u;
       for (const row of disciplineRows) {
         const ruleText = String(row.rule_text);
-        const match = positionPattern.exec(ruleText);
+        const positionRule = parsePositionCapRule(ruleText);
         let enforcement = String(row.enforcement);
         let pass: boolean | null = null;
         let detail = "规则格式未识别，仅提示";
-        if (match) {
-          const cap = Number(match[1]);
-          if (currentExposurePct !== undefined && budgetImpactPct !== undefined) {
-            const projected = currentExposurePct + budgetImpactPct;
-            pass = projected <= cap;
-            detail = `本次成交后预计仓位 ${projected.toFixed(2)}%，${pass ? "未超过" : "超过"}上限 ${cap}%`;
+        if (positionRule) {
+          const current = positionRule.scope === "symbol" ? currentSymbolExposurePct : currentExposurePct;
+          if (current !== undefined && budgetImpactPct !== undefined) {
+            const signedImpact = input.side === "buy" ? budgetImpactPct : -budgetImpactPct;
+            const projected = Math.max(0, current + signedImpact);
+            pass = projected <= positionRule.cap;
+            const scopeLabel = positionRule.scope === "symbol" ? `${symbol} 单票仓位` : "组合总仓位";
+            detail = `本次成交后预计${scopeLabel} ${projected.toFixed(2)}%，${pass ? "未超过" : "超过"}上限 ${positionRule.cap}%`;
           } else {
             detail = "无法判定：缺少当前仓位或预算影响数据";
           }
