@@ -82,6 +82,16 @@ describe("owner-scoped control services", () => {
       { note: "修正判断" }
     ]);
     expect(() => service.setCardVisibility("member_b", card.id, "public")).toThrow(/无权/u);
+
+    const replacement = service.supersedeThesis("member_a", thesis.id, {
+      direction: "neutral",
+      targetLow: 180,
+      targetHigh: 210
+    });
+    expect(replacement).toEqual(expect.objectContaining({ ownerId: "member_a", symbol: "NVDA.US", supersedesId: thesis.id }));
+    expect(db.prepare(`SELECT status FROM theses WHERE id=?`).get(thesis.id)).toEqual({ status: "superseded" });
+    expect(db.prepare(`SELECT COUNT(*) AS count FROM thesis_history WHERE thesis_id=?`).get(thesis.id)).toEqual({ count: 2 });
+    expect(() => service.supersedeThesis("member_b", String(replacement.id), { direction: "bear" })).toThrow(/无权/u);
   });
 
   it("creates only pending equity proposal drafts and blocks an active circuit breaker", () => {

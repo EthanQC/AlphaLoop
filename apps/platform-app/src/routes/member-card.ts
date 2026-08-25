@@ -357,7 +357,7 @@ function renderStrategyCardsSection(cards: StrategyCardRow[], showVisibilityPill
       ? joinHtml(cards.map((card) => renderStrategyCardRow(card, showVisibilityPills)))
       : renderEmptyState(
           "这位成员没有公开任何策略卡。",
-          "策略卡有三档可见性，只有升到「公开」档才会出现在名片上；「私有」档只在本人的本地工作台，「系统可用」档只有本人能看。"
+          "策略卡只有「系统可用」和「公开」两档；默认仅本人可见，主动公开后才会出现在名片上。"
         );
   return html`<section class="card w2 dt-w4">
     <h2>公开策略清单</h2>

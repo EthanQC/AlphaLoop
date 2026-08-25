@@ -62,7 +62,7 @@
  *
  * LABEL FIX (plan Task 4: "visibility label 修正"): the header card's
  * visibility pill used to read a private row as "系统可用" (a copy-paste
- * leftover from theses'/strategy_cards' three-tier system/public
+ * separate from theses'/strategy_cards' two-tier system/public
  * vocabulary, which research_tasks never had - it's only ever private or
  * public). Fixed to "仅本人可见" here.
  */

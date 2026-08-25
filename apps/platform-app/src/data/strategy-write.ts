@@ -11,7 +11,7 @@
  * original, rather than reach across an app boundary from production code
  * (test-only exceptions, e.g. routes/news.seam.test.ts, are excluded from
  * this app's tsconfig project and don't count). Any change to the SQL/
- * semantics of createThesis / appendThesisJudgment /
+ * semantics of createThesis / supersedeThesis / appendThesisJudgment /
  * promoteThesisVisibilityToPublic (system -> public) /
  * demoteThesisVisibilityToSystem (public -> system) / createRule /
  * disableRule / createCard / demoteCardVisibilityToSystem here MUST be
@@ -54,6 +54,7 @@ export interface ThesisRecord {
   memorySlug: string | null;
   bullPoints: string[];
   bearPoints: string[];
+  supersedesId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -130,6 +131,7 @@ function mapThesisRow(row: Record<string, unknown>): ThesisRecord {
     memorySlug: nullableString(row.memory_slug),
     bullPoints: decodeJsonArray(row.bull_points),
     bearPoints: decodeJsonArray(row.bear_points),
+    supersedesId: nullableString(row.supersedes_id),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at)
   };
@@ -181,6 +183,44 @@ export function createThesis(db: DatabaseSync, input: CreateThesisInput): Thesis
     JSON.stringify(bearPoints)
   );
 
+  return getThesisById(db, id) as ThesisRecord;
+}
+
+/** Replace rather than edit a thesis. The original row and all of its
+ * judgments remain readable; only its status changes to `superseded`. */
+export function supersedeThesis(
+  db: DatabaseSync,
+  thesisId: string,
+  ownerId: string,
+  input: Omit<CreateThesisInput, "ownerId" | "symbol">
+): ThesisRecord {
+  const previous = getThesisById(db, thesisId);
+  if (!previous) throw new Error(`未找到论点 ${thesisId}`);
+  if (previous.ownerId !== ownerId) throw new Error(`无权操作其他成员的论点 ${thesisId}`);
+  if (previous.status !== "active") throw new Error("只有生效中的论点可以被替换。");
+
+  const id = createId("thesis");
+  const now = nowIso();
+  db.exec("BEGIN IMMEDIATE;");
+  try {
+    db.prepare(`INSERT INTO theses
+      (id,owner_id,symbol,direction,target_low,target_high,invalidation_price,visibility,status,memory_slug,created_at,updated_at,bull_points,bear_points,supersedes_id)
+      VALUES (?,?,?,?,?,?,?,?,'active',NULL,?,?,?,?,?)`)
+      .run(
+        id, ownerId, previous.symbol, input.direction,
+        input.targetLow ?? previous.targetLow,
+        input.targetHigh ?? previous.targetHigh,
+        input.invalidationPrice ?? previous.invalidationPrice,
+        input.visibility ?? "system", now, now,
+        JSON.stringify(input.bullPoints ?? previous.bullPoints),
+        JSON.stringify(input.bearPoints ?? previous.bearPoints), thesisId
+      );
+    db.prepare(`UPDATE theses SET status='superseded',updated_at=? WHERE id=? AND owner_id=?`).run(now, thesisId, ownerId);
+    db.exec("COMMIT;");
+  } catch (error) {
+    try { db.exec("ROLLBACK;"); } catch { /* preserve the write failure */ }
+    throw error;
+  }
   return getThesisById(db, id) as ThesisRecord;
 }
 

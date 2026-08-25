@@ -56,6 +56,19 @@ function controlSymbol(value: unknown): string {
   return symbol;
 }
 
+function nullableNumber(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value);
+}
+
+function stringArray(value: unknown): string[] {
+  try {
+    const parsed: unknown = JSON.parse(String(value ?? "[]"));
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
 export interface WatchlistTarget {
   symbol: string;
   ownerId: string;
@@ -370,6 +383,47 @@ export class StrategyService {
         .run(id, actorId, symbol, input.direction, input.targetLow ?? null, input.targetHigh ?? null, input.invalidationPrice ?? null, visibility, at, at, JSON.stringify(input.bullPoints ?? []), JSON.stringify(input.bearPoints ?? []));
       audit(this.db, actorId, "strategy.thesis.create", { thesisId: id, symbol }, at);
       return rowToCamel(this.db.prepare(`SELECT * FROM theses WHERE id=?`).get(id) as Record<string, unknown>);
+    });
+  }
+
+  supersedeThesis(actorId: string, thesisId: string, input: { direction: "bull" | "bear" | "neutral"; targetLow?: number; targetHigh?: number; invalidationPrice?: number; bullPoints?: string[]; bearPoints?: string[]; visibility?: StrategyVisibility }): Record<string, unknown> {
+    if (!(["bull", "bear", "neutral"] as string[]).includes(input.direction)) {
+      throw new Error("论点方向不受支持。");
+    }
+    const visibility = input.visibility ?? "system";
+    this.assertVisibility(visibility);
+    const at = this.now();
+
+    return transaction(this.db, () => {
+      this.requireOwner("theses", actorId, thesisId, "论点");
+      const previous = this.db.prepare(`SELECT * FROM theses WHERE id=?`).get(thesisId) as Record<string, unknown>;
+      if (String(previous.status) !== "active") {
+        throw new Error("只有生效中的论点可以被替换。");
+      }
+
+      const replacementId = createId("thesis");
+      this.db.prepare(`INSERT INTO theses
+        (id,owner_id,symbol,direction,target_low,target_high,invalidation_price,visibility,status,memory_slug,created_at,updated_at,bull_points,bear_points,supersedes_id)
+        VALUES (?,?,?,?,?,?,?,?,'active',NULL,?,?,?,?,?)`)
+        .run(
+          replacementId,
+          actorId,
+          String(previous.symbol),
+          input.direction,
+          input.targetLow ?? nullableNumber(previous.target_low),
+          input.targetHigh ?? nullableNumber(previous.target_high),
+          input.invalidationPrice ?? nullableNumber(previous.invalidation_price),
+          visibility,
+          at,
+          at,
+          JSON.stringify(input.bullPoints ?? stringArray(previous.bull_points)),
+          JSON.stringify(input.bearPoints ?? stringArray(previous.bear_points)),
+          thesisId
+        );
+      this.db.prepare(`UPDATE theses SET status='superseded',updated_at=? WHERE id=? AND owner_id=?`)
+        .run(at, thesisId, actorId);
+      audit(this.db, actorId, "strategy.thesis.supersede", { thesisId, replacementId }, at);
+      return rowToCamel(this.db.prepare(`SELECT * FROM theses WHERE id=?`).get(replacementId) as Record<string, unknown>);
     });
   }
 

@@ -441,7 +441,7 @@ function renderCirclePublicSection(groups: CircleGroup[]): Html {
       ? joinHtml(groups.map(renderCircleGroup))
       : renderEmptyState(
           "圈内还没有人公开策略或论点。",
-          "只有升到「公开」档的策略卡与论点才会出现在这里并进入对方的名片；「私有」档只在本人的本地工作台，「系统可用」档只有本人能看。"
+          "策略卡与论点只有「系统可用」和「公开」两档。默认仅本人可见，主动改为「公开」后才会出现在这里并进入成员名片。"
         );
   return html`<section class="card w2 dt-w4">
     <h2>圈子公开区</h2>

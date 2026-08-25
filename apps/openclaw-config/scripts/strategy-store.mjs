@@ -24,16 +24,13 @@
 //     a delete/remove export from this module.
 //
 // Visibility (theses.visibility / strategy_cards.visibility) moves BOTH ways
-// between the two tiers these tables carry: 'system' <-> 'public' (neither
-// table has a 'private' tier - see the plan's Global Constraints:
-// "私有...theses/strategy_cards 无此档"; ①私有 lives in the member's own local
-// workbench, never here). Promoting an already-public row, or demoting an
+// between the only two supported tiers: 'system' <-> 'public'. Promoting an
+// already-public row, or demoting an
 // already-system one, is idempotent (returns the row unchanged, does not
 // throw) - re-clicking "公开"/"收回公开" in a UI must never be an error.
 //
 // Task 15 (2026-07-28 spec-drift plan) added the demote direction. It was a
-// one-way ratchet until then, which contradicted 2026-07-12 requirements §2.1
-// (「一键升档（①→②→③）；降档时已生成的历史内容不回收（如实告知）」): a member who
+// one-way ratchet until then: a member who
 // published a thesis had no way to take it off other members' 名片 again. What
 // demotion does NOT do is retract anything already generated - see
 // STRATEGY_DEMOTION_NOTICE (shared-types), the sentence both write faces
@@ -81,6 +78,47 @@ export function createThesis(db, input) {
     JSON.stringify(bearPoints)
   );
 
+  return getThesisById(db, id);
+}
+
+/** Create a replacement thesis and retire the old version atomically. */
+export function supersedeThesis(db, thesisId, ownerId, input) {
+  const previous = requireThesis(db, thesisId);
+  assertOwner(previous, ownerId, "论点");
+  if (previous.status !== "active") {
+    throw new Error("只有生效中的论点可以被替换。");
+  }
+
+  const id = createId("thesis");
+  const now = nowIso();
+  db.exec("BEGIN IMMEDIATE;");
+  try {
+    db.prepare(`
+      INSERT INTO theses
+      (id, owner_id, symbol, direction, target_low, target_high, invalidation_price,
+       visibility, status, memory_slug, created_at, updated_at, bull_points, bear_points, supersedes_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      ownerId,
+      previous.symbol,
+      input.direction,
+      input.targetLow ?? previous.targetLow,
+      input.targetHigh ?? previous.targetHigh,
+      input.invalidationPrice ?? previous.invalidationPrice,
+      input.visibility ?? "system",
+      now,
+      now,
+      JSON.stringify(input.bullPoints ?? previous.bullPoints),
+      JSON.stringify(input.bearPoints ?? previous.bearPoints),
+      thesisId
+    );
+    db.prepare(`UPDATE theses SET status='superseded', updated_at=? WHERE id=? AND owner_id=?`).run(now, thesisId, ownerId);
+    db.exec("COMMIT;");
+  } catch (error) {
+    try { db.exec("ROLLBACK;"); } catch { /* preserve the write failure */ }
+    throw error;
+  }
   return getThesisById(db, id);
 }
 
@@ -225,6 +263,7 @@ function mapThesisRow(row) {
     memorySlug: row.memory_slug ?? null,
     bullPoints: decodeJsonArray(row.bull_points),
     bearPoints: decodeJsonArray(row.bear_points),
+    supersedesId: row.supersedes_id ?? null,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at)
   };

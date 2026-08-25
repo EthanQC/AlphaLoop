@@ -1,3 +1,8 @@
+---
+name: alphaloop-strategy-memory
+description: Read and update an AlphaLoop member's owner-scoped strategy memory through the documented bearer API while preserving two-tier visibility, append-only judgments, and human approval boundaries.
+---
+
 # AlphaLoop 策略记忆 Skill
 
 > 本目录是 skill 客户端的**清单**（manifest + 工具映射 + 接入文档）。机器可读的
@@ -11,6 +16,8 @@ AlphaLoop 是一个圈内多人共用的量化交易辅助系统。每位成员�
 
 - **策略记忆**：个股论点（看多/看空、目标区间、失效价）、纪律规则（三档执行）、
   策略卡（场景/入场/风控/离场），两档可见性（系统可用=仅本人 / 公开=进名片圈内可见）。
+- **可追溯更正**：论点判断只追加、不改写；修订论点时平台创建新版本，以
+  `supersedes_id` 关联旧版本并保留旧判断，不能把覆盖旧行描述成“更正成功”。
 - 一个**专属 API token**（`members.mjs token issue` 签发，见
   `README-onboarding.md`），把上述记忆通过 HTTP 写入/读取。
 
@@ -69,6 +76,10 @@ skill 的配置只有两个键，两者都是 per-member（不同成员配置不
 （`resolveBearerIdentity`）：只带 cookie 不带 token 一律 401。`research.*` 与
 `review.confirm` 走 `resolveIdentity`，bearer 或浏览器 cookie 都认——因为页面上的
 按钮和 skill 调的是同一个端点。
+
+论点只有 `system`（默认、仅本人可见）与 `public`（圈内公开）两档。当前清单没有
+“原地编辑论点”的工具；需要更正时必须走平台的替换语义，生成关联旧版本的新论点，
+不能先撤回再新建并假装两条记录无关。
 
 ### 读（复用既有 GET 页面，返回 HTML；`tools.json` 的 `read_only_pages`）
 

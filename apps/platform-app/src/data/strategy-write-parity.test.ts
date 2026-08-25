@@ -104,6 +104,31 @@ describe("strategy write parity: CLI store (.mjs) vs bearer-API port (.ts)", () 
     expect(rowB).toEqual(rowA);
   });
 
+  it("supersedes theses identically while retaining the old version", () => {
+    const input = { direction: "neutral" as const, targetLow: 170, targetHigh: 205 };
+    const dbA = freshDb();
+    const oldA = store.createThesis(dbA, { ownerId: "m1", symbol: "NVDA.US", direction: "bull" });
+    store.appendThesisJudgment(dbA, oldA.id, { note: "旧判断", source: "manual" });
+    const nextA = store.supersedeThesis(dbA, oldA.id, "m1", input);
+    const stateA = {
+      old: dbA.prepare(`SELECT status FROM theses WHERE id=?`).get(oldA.id),
+      next: dbA.prepare(`SELECT symbol,direction,target_low,target_high,visibility,status,supersedes_id IS NOT NULL AS linked FROM theses WHERE id=?`).get(nextA.id),
+      history: dbA.prepare(`SELECT COUNT(*) AS count FROM thesis_history WHERE thesis_id=?`).get(oldA.id)
+    };
+
+    const dbB = freshDb();
+    const oldB = apiWrite.createThesis(dbB, { ownerId: "m1", symbol: "NVDA.US", direction: "bull" });
+    apiWrite.appendThesisJudgment(dbB, oldB.id, { note: "旧判断", source: "manual" });
+    const nextB = apiWrite.supersedeThesis(dbB, oldB.id, "m1", input);
+    const stateB = {
+      old: dbB.prepare(`SELECT status FROM theses WHERE id=?`).get(oldB.id),
+      next: dbB.prepare(`SELECT symbol,direction,target_low,target_high,visibility,status,supersedes_id IS NOT NULL AS linked FROM theses WHERE id=?`).get(nextB.id),
+      history: dbB.prepare(`SELECT COUNT(*) AS count FROM thesis_history WHERE thesis_id=?`).get(oldB.id)
+    };
+
+    expect(stateB).toEqual(stateA);
+  });
+
   it("thesis promotion persists the same visibility in both writers", () => {
     const dbA = freshDb();
     const thesisA = store.createThesis(dbA, { ownerId: "m1", symbol: "TSLA.US", direction: "bear", visibility: "system" });

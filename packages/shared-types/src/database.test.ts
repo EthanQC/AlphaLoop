@@ -120,7 +120,7 @@ describe("v21 owner-scoped decision schema", () => {
     const db = memoryDb();
     migrate(db);
 
-    expect(SCHEMA_VERSION).toBe(21);
+    expect(SCHEMA_VERSION).toBe(22);
 
     const tables = db
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
@@ -130,6 +130,34 @@ describe("v21 owner-scoped decision schema", () => {
     expect(names).toContain("decision_briefs");
     expect(names).toContain("decision_brief_items");
     expect(names).toContain("decision_brief_deliveries");
+  });
+});
+
+describe("v22 thesis supersession", () => {
+  it("adds a nullable supersedes_id while preserving v21 thesis and decision rows", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE members (id TEXT PRIMARY KEY);
+      INSERT INTO members (id) VALUES ('member_a');
+      CREATE TABLE theses (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES members(id),
+        symbol TEXT NOT NULL, direction TEXT NOT NULL, target_low REAL, target_high REAL,
+        invalidation_price REAL, visibility TEXT NOT NULL, status TEXT NOT NULL,
+        memory_slug TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        bull_points TEXT NOT NULL DEFAULT '[]', bear_points TEXT NOT NULL DEFAULT '[]'
+      );
+      INSERT INTO theses VALUES ('thesis_old','member_a','NVDA.US','bull',NULL,NULL,NULL,'system','active',NULL,'2026-08-25T00:00:00.000Z','2026-08-25T00:00:00.000Z','[]','[]');
+      CREATE TABLE decision_briefs (id TEXT PRIMARY KEY, owner_id TEXT, market_date TEXT);
+      INSERT INTO decision_briefs VALUES ('brief_a','member_a','2026-08-25');
+      PRAGMA user_version = 21;
+    `);
+
+    migrate(db);
+
+    expect(getSchemaVersion(db)).toBe(22);
+    expect(db.prepare(`SELECT id,status,supersedes_id FROM theses`).get()).toEqual({ id: "thesis_old", status: "active", supersedes_id: null });
+    expect(db.prepare(`SELECT id FROM decision_briefs`).get()).toEqual({ id: "brief_a" });
   });
 });
 

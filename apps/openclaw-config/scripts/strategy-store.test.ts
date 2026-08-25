@@ -156,7 +156,48 @@ describe("appendThesisJudgment / listThesisJudgments (append-only)", () => {
   });
 });
 
-describe("promoteThesisVisibility (three-tier promote: system -> public)", () => {
+describe("supersedeThesis (replace, never overwrite)", () => {
+  it("links the replacement, retires the old row and preserves old judgments", () => {
+    const db = makeDb();
+    seedMember(db);
+    const original = store.createThesis(db, {
+      ownerId: "owner_1",
+      symbol: "NVDA.US",
+      direction: "bull",
+      bullPoints: ["需求增长"]
+    });
+    store.appendThesisJudgment(db, original.id, { note: "原判断", source: "manual" });
+
+    const replacement = store.supersedeThesis(db, original.id, "owner_1", {
+      direction: "neutral",
+      targetLow: 170,
+      targetHigh: 205
+    });
+
+    expect(replacement).toEqual(expect.objectContaining({
+      ownerId: "owner_1",
+      symbol: "NVDA.US",
+      direction: "neutral",
+      visibility: "system",
+      supersedesId: original.id
+    }));
+    expect(store.getThesisById(db, original.id)?.status).toBe("superseded");
+    expect(store.listThesisJudgments(db, original.id)).toHaveLength(1);
+  });
+
+  it("rejects a non-owner and a second replacement of an inactive version", () => {
+    const db = makeDb();
+    seedMember(db, "owner_1");
+    seedMember(db, "owner_2");
+    const original = store.createThesis(db, { ownerId: "owner_1", symbol: "NVDA.US", direction: "bull" });
+
+    expect(() => store.supersedeThesis(db, original.id, "owner_2", { direction: "bear" })).toThrow(/无权操作/u);
+    store.supersedeThesis(db, original.id, "owner_1", { direction: "neutral" });
+    expect(() => store.supersedeThesis(db, original.id, "owner_1", { direction: "bear" })).toThrow(/生效中/u);
+  });
+});
+
+describe("promoteThesisVisibility (two-tier promote: system -> public)", () => {
   it("promotes system -> public for the owner", () => {
     const db = makeDb();
     seedMember(db);
@@ -197,7 +238,7 @@ describe("promoteThesisVisibility (three-tier promote: system -> public)", () =>
 // (「一键升档（①→②→③）；降档时已生成的历史内容不回收（如实告知）」) and the store only
 // climbed. These pin the way back down, including the part that must NOT
 // happen: judgments already recorded stay recorded.
-describe("demoteThesisVisibility (three-tier demote: public -> system)", () => {
+describe("demoteThesisVisibility (two-tier demote: public -> system)", () => {
   it("demotes public -> system for the owner", () => {
     const db = makeDb();
     seedMember(db);

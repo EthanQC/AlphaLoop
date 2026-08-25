@@ -337,7 +337,7 @@ export async function runThesisPromote(flags, options = {}) {
   });
 }
 
-// Task 15: the demote half of §2.1's 三档可见性. Same owner gate, same audit
+// Task 15: the demote half of the two-tier visibility model. Same owner gate, same audit
 // category as promote, plus the `notice` every demote face returns - the row
 // stops being visible to other members, and NOTHING already generated while it
 // was public is retracted.

@@ -83,7 +83,7 @@ export function normalizeSymbol(value: unknown): string {
   return symbol;
 }
 
-export const SCHEMA_VERSION = 21;
+export const SCHEMA_VERSION = 22;
 
 export function getSchemaVersion(db: DatabaseSync): number {
   const row = db.prepare("PRAGMA user_version").get() as { user_version: number };
@@ -697,7 +697,7 @@ const MIGRATIONS: MigrationStep[] = [
     // Global Constraints):
     //
     //   1) NEW `strategy_cards` table (playbook cards: scene/entry/risk/exit,
-    //      three-tier visibility mirroring theses) + its (owner_id, status)
+    //      two-tier visibility mirroring theses) + its (owner_id, status)
     //      index. Purely additive - no rebuild needed for this half, and it
     //      doesn't itself require needsForeignKeysOff (nothing references it
     //      yet), but it shares this step's toggle for the same reason v7's
@@ -1323,6 +1323,17 @@ const MIGRATIONS: MigrationStep[] = [
       CREATE INDEX IF NOT EXISTS decision_brief_deliveries_failure_idx
         ON decision_brief_deliveries(status, created_at DESC);
     `);
+  },
+  (db) => {
+    // v22: editing a thesis creates a new version and keeps an explicit link
+    // to the thesis it replaces. The old row and its append-only judgments
+    // remain untouched; callers mark the old row superseded atomically when
+    // they insert the replacement.
+    const columns = db.prepare(`PRAGMA table_info(theses)`).all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === "supersedes_id")) {
+      db.exec(`ALTER TABLE theses ADD COLUMN supersedes_id TEXT REFERENCES theses(id);`);
+    }
+    db.exec(`CREATE INDEX IF NOT EXISTS theses_supersedes_idx ON theses(supersedes_id);`);
   }
 ];
 
@@ -2971,7 +2982,7 @@ export class ResearchTaskRepository {
 
   // private -> public only, owner-gated, idempotent once already public.
   // Mirrors theses'/strategy_cards' own private-authoring/public-promotion
-  // split (three-tier visibility, Phase 7) - unlike those, research_tasks
+  // split (two-tier platform visibility, Phase 7) - unlike those, research_tasks
   // only has the two-tier private/public split the plan calls for here (no
   // 'system' middle tier), so this method's entire job is the one
   // private->public transition.
