@@ -421,6 +421,7 @@ export async function analyzeOpenClawRuntimeSnapshot(snapshot = {}) {
     { name: "alerts-poller-health", run: () => checkAlertsPollerHealth(snapshot, nowMs) },
     { name: "scheduled-job-heartbeat", run: () => checkScheduledJobHeartbeats(snapshot, nowMs) },
     { name: "platform-app-health", run: () => checkPlatformAppHealth(snapshot) },
+    { name: "approval-callback-health", run: () => checkApprovalCallbackHealth(snapshot) },
     { name: "memoryd-health", run: () => checkMemorydHealth(snapshot) },
     { name: "broker-executor-health", run: () => checkBrokerExecutorHealth(snapshot) },
     { name: "daily-backup-health", run: () => checkDailyBackupHealth(snapshot, nowMs) },
@@ -1609,6 +1610,56 @@ async function checkPlatformAppHealth(snapshot) {
   }
 
   return [];
+}
+
+async function checkApprovalCallbackHealth(snapshot) {
+  const config = snapshot.approvalCallback;
+  if (!config) {
+    return [];
+  }
+  const severity = deployTargetSeverityFor(snapshot);
+  const findings = [];
+  if (!config.signingKeyConfigured) {
+    findings.push(severity(
+      "approval-callback.signing_key_missing",
+      "飞书审批回调未配置 FEISHU_CARD_ENCRYPT_KEY（或兼容键 FEISHU_ENCRYPT_KEY）；任何批准点击都会被 fail-closed 拒绝。只检查是否配置，不读取或输出密钥值。"
+    ));
+  }
+  const publicUrl = String(config.publicUrl ?? "").trim();
+  if (!publicUrl) {
+    findings.push(severity(
+      "approval-callback.public_url_missing",
+      "没有可验证的公开飞书回调地址。请配置 PLATFORM_PUBLIC_BASE_URL，并在飞书开发者后台登记 /feishu/card-callback。"
+    ));
+    return findings;
+  }
+
+  let probe = config.healthProbe;
+  if (!probe) {
+    const fetchImpl = typeof snapshot.fetchImpl === "function" ? snapshot.fetchImpl : fetch;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 1500);
+    try {
+      const response = await fetchImpl(publicUrl, { method: "GET", redirect: "manual", signal: controller.signal });
+      probe = { ok: true, status: response.status };
+    } catch (error) {
+      probe = { ok: false, error: describeError(error) };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  if (!probe.ok) {
+    findings.push(severity(
+      "approval-callback.unreachable",
+      `公开飞书回调地址不可达（${publicUrl}）：${probe.error ?? "未知错误"}。本检查只发送 GET，不包含审批动作。`
+    ));
+  } else if (Number(probe.status) !== 405) {
+    findings.push(severity(
+      "approval-callback.unexpected_status",
+      `公开飞书回调 GET 应由应用以 405 拒绝（证明路径到达且不会执行动作），实际为 HTTP ${String(probe.status)}：${publicUrl}。`
+    ));
+  }
+  return findings;
 }
 
 function parseMemorydMcpEvent(text) {

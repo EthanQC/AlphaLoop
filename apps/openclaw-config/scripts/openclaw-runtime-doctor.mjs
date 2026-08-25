@@ -52,7 +52,8 @@ const snapshot = {
   git: gitCheckout,
   gitHead: gitCheckout.head,
   openclawCron: readOpenClawCronJobs(),
-  notificationRouting: readNotificationRouting()
+  notificationRouting: readNotificationRouting(),
+  approvalCallback: readApprovalCallbackConfiguration()
 };
 
 // `launchdJobs` is already scoped to exactly the labels this repo owns (it is
@@ -106,6 +107,23 @@ function readGatewayErrorLines() {
       .slice(-500)
       .filter((line) => /EADDRINUSE|address already in use|Port 18789|Native hook relay|PreToolUse/iu.test(line));
   }).slice(-40);
+}
+
+function readApprovalCallbackConfiguration() {
+  const base = String(localEnv.PLATFORM_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/u, "");
+  let publicUrl = null;
+  try {
+    const parsed = new URL(base);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      publicUrl = `${base}/feishu/card-callback`;
+    }
+  } catch {
+    publicUrl = null;
+  }
+  return {
+    signingKeyConfigured: Boolean(String(localEnv.FEISHU_CARD_ENCRYPT_KEY ?? localEnv.FEISHU_ENCRYPT_KEY ?? "").trim()),
+    publicUrl
+  };
 }
 
 function readRecentRunnerResults() {

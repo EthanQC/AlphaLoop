@@ -55,6 +55,14 @@
 | `FEISHU_DOMAIN` / `FEISHU_BOT_NAME` | 非密钥，域名（`feishu`/`lark`）与展示名 | `.env.local` | 不适用 | — |
 | `FEISHU_ALLOW_FROM` / `FEISHU_GROUP_ALLOW_FROM` | 私聊/群聊白名单（open_id、chat_id 列表），配合 `authorize-feishu-user.mjs` 增量维护 | `.env.local` + `~/.openclaw/credentials/feishu-main-allowFrom.json` | 通过 `authorize-feishu-user.mjs <open_id>` 追加，无需手改 | 迁移新机器需重新导入白名单（`.env.local` 里的 CSV 值随迁移拷贝即可，凭据类字段除外） |
 | `FEISHU_DM_POLICY` / `FEISHU_REQUIRE_MENTION` | 非密钥，私聊/群聊触发策略 | `.env.local` | 不适用 | — |
+| `FEISHU_CARD_ENCRYPT_KEY` | 飞书卡片回调验签密钥；回调地址为公开平台的 `/feishu/card-callback`，本服务只接受明文推送并用该值校验 `X-Lark-Signature` | `.env.local` | 在飞书开发者后台轮换 Encrypt Key，并同步更新后重启 platform-app | 迁移后必须在开发者后台把回调地址指向新域名；保留明文推送设置，当前实现对 `{encrypt}` 负载会 fail-closed |
+
+## 6.1 Broker-executor 内部鉴权
+
+| 键名 | 用途 | 存放位置 | 轮换方式 | 迁移注意 |
+|---|---|---|---|---|
+| `BROKER_EXECUTOR_SHARED_SECRET` | platform/CLI 在本人批准后向 loopback broker-executor 派发 `proposalId` 的共享密钥；只放 `X-AlphaLoop-Broker-Secret` 请求头 | `.env.local` | 本机生成高熵值，同时重启 platform-app、cron runner 与 broker-executor | 缺失时 dispatcher 在发 HTTP 前 fail-closed；禁止写进日志、报告或卡片 |
+| `BROKER_EXECUTOR_URL` | 非密钥，broker-executor loopback origin，默认 `http://127.0.0.1:4312` | `.env.local`（可选） | 不适用 | 不得配置为公网地址 |
 
 ## 7. 飞书用户插件（个人自动化，OAuth/Cookie）
 

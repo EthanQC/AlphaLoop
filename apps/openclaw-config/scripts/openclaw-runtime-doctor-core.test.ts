@@ -3439,6 +3439,57 @@ describe("round 6 - deploy-path checks", () => {
     });
   });
 
+  describe("approval callback health", () => {
+    it("fails a deployed host with no callback signing key", async () => {
+      const analysis = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        approvalCallback: {
+          signingKeyConfigured: false,
+          publicUrl: "https://reports.example/feishu/card-callback",
+          healthProbe: { ok: true, status: 405 }
+        }
+      }));
+      expect(analysis.findings.find((finding) => finding.code === "approval-callback.signing_key_missing")?.severity).toBe("error");
+    });
+
+    it("accepts a public GET refusal as a healthy callback endpoint and rejects unexpected status", async () => {
+      const healthy = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        approvalCallback: {
+          signingKeyConfigured: true,
+          publicUrl: "https://reports.example/feishu/card-callback",
+          healthProbe: { ok: true, status: 405 }
+        }
+      }));
+      expect(healthy.findings.filter((finding) => finding.code.startsWith("approval-callback."))).toEqual([]);
+
+      const broken = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        approvalCallback: {
+          signingKeyConfigured: true,
+          publicUrl: "https://reports.example/feishu/card-callback",
+          healthProbe: { ok: true, status: 404 }
+        }
+      }));
+      expect(broken.findings.find((finding) => finding.code === "approval-callback.unexpected_status")?.severity).toBe("error");
+    });
+
+    it("names a missing public URL and an unreachable callback without sending an action", async () => {
+      const missing = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        approvalCallback: { signingKeyConfigured: true, publicUrl: null }
+      }));
+      expect(missing.findings.find((finding) => finding.code === "approval-callback.public_url_missing")?.severity).toBe("error");
+
+      const unreachable = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        approvalCallback: {
+          signingKeyConfigured: true,
+          publicUrl: "https://reports.example/feishu/card-callback",
+          healthProbe: { ok: false, error: "timeout" }
+        }
+      }));
+      const finding = unreachable.findings.find((entry) => entry.code === "approval-callback.unreachable");
+      expect(finding?.severity).toBe("error");
+      expect(finding?.message).toContain("只发送 GET");
+    });
+  });
+
   describe("S3h: where a public report card actually lands", () => {
     it("fails the gate when FEISHU_GROUP_CHAT_ID and PLATFORM_PUBLIC_BASE_URL are unset", async () => {
       // The deploy target's shape today (verified read-only; the values, when
