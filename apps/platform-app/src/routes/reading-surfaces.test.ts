@@ -469,7 +469,7 @@ describe("every reading surface: no raw values, honest staleness, informative em
     const targets = Array.from(body.matchAll(/data-toc-link="([^"]+)"/gu)).map((match) => match[1] as string);
     expect(targets.length).toBe(2);
     for (const id of targets) {
-      expect(body).toContain(`<h2 id="${id}">`);
+      expect(body).toMatch(new RegExp(`<(?:h2|summary) id="${id}">`, "u"));
     }
   });
 });

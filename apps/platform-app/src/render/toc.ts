@@ -49,7 +49,7 @@ const ACTIVE_LINE_PX = 96;
  *
  * `renderReportToc`'s output is emitted INSIDE the report card, ABOVE
  * `<div class="report-body">`. A classic inline `<script>` runs the instant
- * the parser reaches it, so at that moment `.report-body h2[id]` matches
+ * the parser reaches it, so at that moment the report heading selector matches
  * NOTHING - the headings are still further down the byte stream. The script
  * hit its own `!headings.length` guard, returned, and no entry was ever
  * highlighted on any report. Waiting for `DOMContentLoaded` when the document
@@ -74,7 +74,7 @@ const TOC_READY_GUARD = `if (document.readyState === "loading") { document.addEv
 const TOC_SCRIPT = `(function(){
   function start(){
   var links = document.querySelectorAll("[data-toc-link]");
-  var headings = document.querySelectorAll(".report-body h2[id]");
+  var headings = document.querySelectorAll(".report-body h2[id], .report-body .report-section > summary[id]");
   if (!links.length || !headings.length || typeof IntersectionObserver !== "function") { return; }
   function paint(){
     var current = "";

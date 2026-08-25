@@ -69,9 +69,10 @@ describe("renderReportToc", () => {
   // routes/reading-surfaces.test.ts against the actual server response,
   // because only the page assembler knows the emitted order.
 
-  it("observes the report body's own H2 anchors, matching the selector the links use", () => {
+  it("observes both plain H2 and collapsible-section anchors", () => {
     const out = tocFor(SAMPLE);
     expect(out).toContain('.report-body h2[id]');
+    expect(out).toContain('.report-body .report-section > summary[id]');
     expect(out).toContain('[data-toc-link]');
   });
 
