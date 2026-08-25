@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiTokenRepository, MemberRepository, createId, migrate, type Member } from "@packages/shared-types";
 
 import { createPlatformServer } from "../server.js";
-import { SESSION_COOKIE_NAME, createSessionToken } from "../session.js";
+import { createCsrfToken } from "../csrf.js";
+import { SESSION_COOKIE_NAME, createSessionToken, verifySessionToken } from "../session.js";
 
 function memoryDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
@@ -518,13 +519,27 @@ describe("strategy route (GET /strategy)", () => {
       return `${SESSION_COOKIE_NAME}=${token}`;
     }
 
-    function postForm(path: string, cookie: string): Promise<Response> {
+    function postBoundForm(path: string, cookie: string, action: string, fields: Record<string, string> = {}): Promise<Response> {
+      const sessionToken = cookie.split("=").slice(1).join("=");
+      const memberId = verifySessionToken(sessionToken, Date.now());
+      if (!memberId) throw new Error("test cookie did not verify");
+      const csrf = createCsrfToken(memberId, action, Date.now() + 60 * 60_000);
       return fetch(`${baseUrl}${path}`, {
         method: "POST",
         headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
-        body: "",
+        body: new URLSearchParams({ csrf: csrf ?? "", ...fields }).toString(),
         redirect: "manual"
       });
+    }
+
+    function postForm(path: string, cookie: string): Promise<Response> {
+      const segments = path.split("/").filter(Boolean);
+      const group = segments[1];
+      const operation = segments[3];
+      const action = group === "theses"
+        ? `strategy.thesis.${operation === "promote" || operation === "demote" ? "visibility" : operation}`
+        : `strategy.card.${operation === "promote" || operation === "demote" ? "visibility" : operation}`;
+      return postBoundForm(path, cookie, action);
     }
 
     function visibilityOfThesis(id: string): string {
@@ -674,6 +689,45 @@ describe("strategy route (GET /strategy)", () => {
         .prepare(`SELECT action FROM audit_log WHERE category = 'strategy_memory'`)
         .all() as Array<{ action: string }>;
       expect(rows.map((row) => row.action)).toEqual(expect.arrayContaining(["thesis promote", "thesis demote"]));
+    });
+
+    it("creates and manages rules, cards and theses entirely from browser forms", async () => {
+      const { member } = seedMemberWithToken();
+      const cookie = cookieFor(member.id);
+
+      expect((await postBoundForm("/strategy/rules/create", cookie, "strategy.rule.create", {
+        ruleText: "单票不超过 5%", enforcement: "hard"
+      })).status).toBe(303);
+      const ruleId = String((db.prepare(`SELECT id FROM discipline_rules WHERE owner_id=?`).get(member.id) as { id: string }).id);
+      await postBoundForm(`/strategy/rules/${ruleId}/disable`, cookie, "strategy.rule.disable");
+      expect(db.prepare(`SELECT enabled FROM discipline_rules WHERE id=?`).get(ruleId)).toEqual({ enabled: 0 });
+      await postBoundForm(`/strategy/rules/${ruleId}/enable`, cookie, "strategy.rule.enable");
+      expect(db.prepare(`SELECT enabled FROM discipline_rules WHERE id=?`).get(ruleId)).toEqual({ enabled: 1 });
+
+      await postBoundForm("/strategy/cards/create", cookie, "strategy.card.create", { name: "财报后确认", scene: "财报" });
+      const card = db.prepare(`SELECT id,visibility FROM strategy_cards WHERE owner_id=?`).get(member.id) as { id: string; visibility: string };
+      expect(card.visibility).toBe("system");
+      await postBoundForm(`/strategy/cards/${card.id}/status`, cookie, "strategy.card.status", { status: "paused" });
+      expect(db.prepare(`SELECT status FROM strategy_cards WHERE id=?`).get(card.id)).toEqual({ status: "paused" });
+
+      await postBoundForm("/strategy/theses/create", cookie, "strategy.thesis.create", {
+        symbol: "nvda", direction: "bull", targetLow: "190", targetHigh: "220", invalidationPrice: "170"
+      });
+      const thesis = db.prepare(`SELECT id,symbol,visibility FROM theses WHERE owner_id=?`).get(member.id) as { id: string; symbol: string; visibility: string };
+      expect(thesis).toEqual(expect.objectContaining({ symbol: "NVDA.US", visibility: "system" }));
+      await postBoundForm(`/strategy/theses/${thesis.id}/judgment`, cookie, "strategy.thesis.judgment", { note: "等待指引确认", source: "web" });
+      expect(db.prepare(`SELECT note FROM thesis_history WHERE thesis_id=?`).get(thesis.id)).toEqual({ note: "等待指引确认" });
+    });
+
+    it("rejects a browser strategy write with a missing or wrong CSRF token", async () => {
+      const { member } = seedMemberWithToken();
+      const response = await fetch(`${baseUrl}/strategy/rules/create`, {
+        method: "POST",
+        headers: { cookie: cookieFor(member.id), "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ csrf: "wrong", ruleText: "不应创建", enforcement: "hard" }).toString()
+      });
+      expect(response.status).toBe(403);
+      expect(db.prepare(`SELECT COUNT(*) AS count FROM discipline_rules WHERE owner_id=?`).get(member.id)).toEqual({ count: 0 });
     });
   });
 });

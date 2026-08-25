@@ -26,8 +26,15 @@ function transaction<T>(db: DatabaseSync, work: () => T): T {
 }
 
 function audit(db: DatabaseSync, actorId: string, action: string, payload: Record<string, unknown>, at: string): void {
-  db.prepare(`INSERT INTO audit_log (id,category,action,payload,created_at) VALUES (?, 'control', ?, ?, ?)`)
-    .run(createId("audit"), action, JSON.stringify({ actorId, ...payload }), Date.parse(at));
+  const strategyMemory = action.startsWith("strategy.") || /^(thesis|card|rule) /u.test(action);
+  db.prepare(`INSERT INTO audit_log (id,category,action,payload,created_at) VALUES (?, ?, ?, ?, ?)`)
+    .run(
+      createId("audit"),
+      strategyMemory ? "strategy_memory" : "control",
+      action,
+      JSON.stringify(strategyMemory ? { ...payload, ownerId: actorId } : { actorId, ...payload }),
+      Date.parse(at)
+    );
 }
 
 function requiredText(value: unknown, label: string, max = 500): string {
@@ -328,14 +335,23 @@ export class StrategyService {
 
   setCardVisibility(actorId: string, cardId: string, visibility: StrategyVisibility): Record<string, unknown> {
     this.assertVisibility(visibility);
-    return this.updateOwned("strategy_cards", "策略卡", actorId, cardId, "visibility", visibility, "strategy.card.visibility");
+    return this.updateOwned(
+      "strategy_cards",
+      "策略卡",
+      actorId,
+      cardId,
+      "visibility",
+      visibility,
+      `card ${visibility === "public" ? "promote" : "demote"}`,
+      { cardId }
+    );
   }
 
   setCardStatus(actorId: string, cardId: string, status: "active" | "paused" | "retired"): Record<string, unknown> {
     if (!(["active", "paused", "retired"] as string[]).includes(status)) {
       throw new Error("策略卡状态不受支持。");
     }
-    return this.updateOwned("strategy_cards", "策略卡", actorId, cardId, "status", status, "strategy.card.status");
+    return this.updateOwned("strategy_cards", "策略卡", actorId, cardId, "status", status, "strategy.card.status", { cardId, status });
   }
 
   createThesis(actorId: string, input: { symbol: string; direction: "bull" | "bear" | "neutral"; targetLow?: number; targetHigh?: number; invalidationPrice?: number; bullPoints?: string[]; bearPoints?: string[]; visibility?: StrategyVisibility }): Record<string, unknown> {
@@ -359,7 +375,16 @@ export class StrategyService {
 
   setThesisVisibility(actorId: string, thesisId: string, visibility: StrategyVisibility): Record<string, unknown> {
     this.assertVisibility(visibility);
-    return this.updateOwned("theses", "论点", actorId, thesisId, "visibility", visibility, "strategy.thesis.visibility");
+    return this.updateOwned(
+      "theses",
+      "论点",
+      actorId,
+      thesisId,
+      "visibility",
+      visibility,
+      `thesis ${visibility === "public" ? "promote" : "demote"}`,
+      { thesisId }
+    );
   }
 
   appendThesisJudgment(actorId: string, thesisId: string, input: { note: string; source: string }): Record<string, unknown> {
@@ -375,12 +400,12 @@ export class StrategyService {
     });
   }
 
-  private updateOwned(table: "strategy_cards" | "theses", label: string, actorId: string, id: string, column: "visibility" | "status", value: string, action: string): Record<string, unknown> {
+  private updateOwned(table: "strategy_cards" | "theses", label: string, actorId: string, id: string, column: "visibility" | "status", value: string, action: string, auditPayload: Record<string, unknown>): Record<string, unknown> {
     const at = this.now();
     return transaction(this.db, () => {
       this.requireOwner(table, actorId, id, label);
       this.db.prepare(`UPDATE ${table} SET ${column}=?,updated_at=? WHERE id=? AND owner_id=?`).run(value, at, id, actorId);
-      audit(this.db, actorId, action, { id, value }, at);
+      audit(this.db, actorId, action, auditPayload, at);
       return rowToCamel(this.db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(id) as Record<string, unknown>);
     });
   }

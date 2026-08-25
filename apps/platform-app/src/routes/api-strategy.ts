@@ -49,7 +49,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
-  AuditLogRepository,
+  StrategyService,
   STRATEGY_DEMOTION_NOTICE,
   methodNotAllowed,
   readJsonBody,
@@ -61,21 +61,9 @@ import { resolveBearerIdentity } from "../identity.js";
 import { guardAsyncWrite } from "./async-guard.js";
 import { createMemorydBackend, mirrorRecord, type MemorydBackend } from "../data/memoryd-mirror.js";
 import {
-  appendThesisJudgment,
-  createCard,
-  createRule,
-  createThesis,
-  demoteCardVisibilityToSystem,
-  demoteThesisVisibilityToSystem,
-  disableRule,
   getCardById,
   getRuleById,
   getThesisById,
-  promoteCardVisibilityToPublic,
-  promoteThesisVisibilityToPublic,
-  type CreateCardInput,
-  type CreateRuleInput,
-  type CreateThesisInput,
   type DisciplineEnforcement,
   type StrategyVisibility,
   type ThesisDirection
@@ -239,8 +227,7 @@ async function handleCreateThesis(req: IncomingMessage, res: ServerResponse, dep
 
   // ownerId is NEVER read from the body - see module header. The owner is
   // ALWAYS the token's resolved member, full stop.
-  const input: CreateThesisInput = {
-    ownerId: identity.id,
+  const created = new StrategyService(deps.db).createThesis(identity.id, {
     symbol,
     direction,
     ...(targetLow !== undefined ? { targetLow } : {}),
@@ -249,9 +236,11 @@ async function handleCreateThesis(req: IncomingMessage, res: ServerResponse, dep
     bullPoints: bullPoints ?? [],
     bearPoints: bearPoints ?? [],
     ...(visibility !== undefined ? { visibility } : {})
-  };
-
-  const thesis = createThesis(deps.db, input);
+  });
+  const thesis = getThesisById(deps.db, String(created.id));
+  if (!thesis) {
+    throw new Error("论点创建后无法回读。");
+  }
 
   const mirror = await mirrorRecord(resolveBackend(deps), {
     ownerId: identity.id,
@@ -307,7 +296,7 @@ async function handleAppendJudgment(
   }
   const source = readOptionalString(body, "source") ?? "self";
 
-  const judgment = appendThesisJudgment(deps.db, thesisId, { note, source });
+  const judgment = new StrategyService(deps.db).appendThesisJudgment(identity.id, thesisId, { note, source });
 
   const mirror = await mirrorRecord(resolveBackend(deps), {
     ownerId: identity.id,
@@ -345,7 +334,8 @@ async function handlePromoteThesis(
     return;
   }
 
-  const updated = promoteThesisVisibilityToPublic(deps.db, thesisId);
+  new StrategyService(deps.db).setThesisVisibility(identity.id, thesisId, "public");
+  const updated = getThesisById(deps.db, thesisId);
   sendJson(res, 200, { ok: true, thesis: updated });
 }
 
@@ -395,11 +385,8 @@ async function handleDemoteThesis(
     return;
   }
 
-  const updated = demoteThesisVisibilityToSystem(deps.db, thesisId);
-  new AuditLogRepository(deps.db).write("strategy_memory", "thesis demote", {
-    thesisId,
-    ownerId: identity.id
-  });
+  new StrategyService(deps.db).setThesisVisibility(identity.id, thesisId, "system");
+  const updated = getThesisById(deps.db, thesisId);
   sendJson(res, 200, { ok: true, thesis: updated, notice: STRATEGY_DEMOTION_NOTICE });
 }
 
@@ -424,11 +411,8 @@ async function handleDemoteCard(
     return;
   }
 
-  const updated = demoteCardVisibilityToSystem(deps.db, cardId);
-  new AuditLogRepository(deps.db).write("strategy_memory", "card demote", {
-    cardId,
-    ownerId: identity.id
-  });
+  new StrategyService(deps.db).setCardVisibility(identity.id, cardId, "system");
+  const updated = getCardById(deps.db, cardId);
   sendJson(res, 200, { ok: true, card: updated, notice: STRATEGY_DEMOTION_NOTICE });
 }
 
@@ -453,7 +437,8 @@ async function handlePromoteCard(
     return;
   }
 
-  const updated = promoteCardVisibilityToPublic(deps.db, cardId);
+  new StrategyService(deps.db).setCardVisibility(identity.id, cardId, "public");
+  const updated = getCardById(deps.db, cardId);
   sendJson(res, 200, { ok: true, card: updated });
 }
 
@@ -486,14 +471,15 @@ async function handleCreateRule(req: IncomingMessage, res: ServerResponse, deps:
 
   const linkedStrategy = readOptionalString(body, "linkedStrategy");
 
-  const input: CreateRuleInput = {
-    ownerId: identity.id,
+  const created = new StrategyService(deps.db).createRule(identity.id, {
     ruleText,
     enforcement,
     ...(linkedStrategy !== undefined ? { linkedStrategy } : {})
-  };
-
-  const rule = createRule(deps.db, input);
+  });
+  const rule = getRuleById(deps.db, String(created.id));
+  if (!rule) {
+    throw new Error("纪律规则创建后无法回读。");
+  }
 
   // discipline_rules has no visibility tier of its own (always a personal/
   // self-enforcement record) - "system" is purely the memoryd tag label
@@ -534,7 +520,8 @@ async function handleDisableRule(
     return;
   }
 
-  const updated = disableRule(deps.db, ruleId);
+  new StrategyService(deps.db).setRuleEnabled(identity.id, ruleId, false);
+  const updated = getRuleById(deps.db, ruleId);
   sendJson(res, 200, { ok: true, rule: updated });
 }
 
@@ -570,17 +557,18 @@ async function handleCreateCard(req: IncomingMessage, res: ServerResponse, deps:
   const riskControl = readOptionalString(body, "riskControl");
   const exitRule = readOptionalString(body, "exitRule");
 
-  const input: CreateCardInput = {
-    ownerId: identity.id,
+  const created = new StrategyService(deps.db).createCard(identity.id, {
     name,
     ...(scene !== undefined ? { scene } : {}),
     ...(entryCondition !== undefined ? { entryCondition } : {}),
     ...(riskControl !== undefined ? { riskControl } : {}),
     ...(exitRule !== undefined ? { exitRule } : {}),
     ...(visibility !== undefined ? { visibility } : {})
-  };
-
-  const card = createCard(deps.db, input);
+  });
+  const card = getCardById(deps.db, String(created.id));
+  if (!card) {
+    throw new Error("策略卡创建后无法回读。");
+  }
 
   const mirror = await mirrorRecord(resolveBackend(deps), {
     ownerId: identity.id,
