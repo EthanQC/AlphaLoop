@@ -5,6 +5,18 @@ import { describe, expect, it } from "vitest";
 const schedule = await import("./trading-schedule.mjs");
 
 describe("trading schedule policy", () => {
+  it("runs the daily decision slot 90 minutes before the real NYSE open across DST", () => {
+    expect(schedule.isDecisionBriefSlot(new Date("2026-08-25T12:00:00.000Z"))).toBe(true);
+    expect(schedule.isDecisionBriefSlot(new Date("2026-08-25T13:00:00.000Z"))).toBe(false);
+    expect(schedule.isDecisionBriefSlot(new Date("2026-12-01T13:00:00.000Z"))).toBe(true);
+    expect(schedule.isDecisionBriefSlot(new Date("2026-12-01T12:00:00.000Z"))).toBe(false);
+    expect(schedule.isDecisionBriefSlot(new Date("2026-09-07T12:00:00.000Z"))).toBe(false);
+  });
+
+  it("fails loud when the holiday calendar cannot judge the decision date", () => {
+    expect(() => schedule.isDecisionBriefSlot(new Date("2027-08-25T12:00:00.000Z"))).toThrow(/calendar has no data for year 2027/u);
+  });
+
   it("delivers daily reports Tuesday through Saturday at 20:00 Asia/Shanghai for each US trading day", () => {
     expect(schedule.shouldRunReportDelivery("daily", new Date("2026-06-02T12:00:00.000Z"))).toBe(true);
     expect(schedule.shouldRunReportDelivery("daily", new Date("2026-06-06T12:00:00.000Z"))).toBe(true);

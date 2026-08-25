@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  loadLocalEnv,
+  openTradingDatabase,
+  resolveRuntimePaths
+} from "../../../packages/shared-types/dist/index.js";
+import { buildDecisionBrief, persistDecisionBrief } from "./decision-brief.mjs";
+import { currentUsEasternTradingDay, isDecisionBriefSlot } from "./trading-schedule.mjs";
+
+function parseJson(raw, fallback) {
+  try {
+    return raw === null || raw === undefined ? fallback : JSON.parse(String(raw));
+  } catch {
+    return fallback;
+  }
+}
+
+function loadRecentEvaluations(db, ownerId, now) {
+  const cutoff = new Date(now.getTime() - 36 * 60 * 60_000).toISOString();
+  return db.prepare(`
+    SELECT e.*, n.title_zh AS title
+    FROM news_decision_evaluations e
+    JOIN news_events n ON n.id = e.event_id
+    WHERE e.owner_id = ? AND e.evaluated_at >= ?
+    ORDER BY e.relevance_score DESC, e.materiality_score DESC, e.evaluated_at DESC, e.event_id ASC
+  `).all(ownerId, cutoff).map((row) => ({
+    eventId: String(row.event_id),
+    ownerId: String(row.owner_id),
+    relevanceScore: Number(row.relevance_score),
+    materialityScore: Number(row.materiality_score),
+    direction: String(row.direction),
+    confidence: String(row.confidence),
+    affectedSymbols: parseJson(row.affected_symbols, []),
+    matchedReasons: parseJson(row.matched_reasons, []),
+    whyShown: String(row.why_shown),
+    decisionHint: String(row.decision_hint),
+    engineVersion: String(row.engine_version),
+    evaluatedAt: String(row.evaluated_at),
+    title: String(row.title)
+  }));
+}
+
+function loadOwnerRisks(db, ownerId, now) {
+  const row = db.prepare(`
+    SELECT paused_until, reason, weekly_loss_pct
+    FROM circuit_breaker_state
+    WHERE owner_id = ? AND paused_until > ?
+  `).get(ownerId, now.toISOString());
+  if (!row) {
+    return [];
+  }
+  return [{
+    id: `circuit:${ownerId}`,
+    title: "模拟盘新增提案已熔断",
+    severity: "high",
+    whyShown: String(row.reason),
+    actionHint: `暂停新增仓位至 ${String(row.paused_until)}`,
+    affectedSymbols: []
+  }];
+}
+
+function loadOwnerTodos(db, ownerId) {
+  return db.prepare(`
+    SELECT id, symbol, side, quantity, expires_at
+    FROM proposals
+    WHERE owner_id = ? AND status = 'pending'
+    ORDER BY expires_at ASC
+    LIMIT 5
+  `).all(ownerId).map((row) => ({
+    id: String(row.id),
+    title: `待处理提案：${String(row.symbol)} ${String(row.side)} ${Number(row.quantity)}`,
+    severity: "high",
+    required: true,
+    whyShown: `提案将在 ${String(row.expires_at)} 过期`,
+    actionHint: "由本人批准、减半批准或拒绝",
+    affectedSymbols: [String(row.symbol)]
+  }));
+}
+
+function latestNewsTime(db) {
+  const row = db.prepare("SELECT MAX(last_published_at) AS value FROM news_events").get();
+  return row?.value ? String(row.value) : undefined;
+}
+
+/**
+ * @param {{
+ * db:import("node:sqlite").DatabaseSync,
+ * now?:Date,
+ * refreshFacts:()=>Promise<{sourceHealth?:Record<string,unknown>,degradedReasons?:string[]}>
+ * }} options
+ */
+export async function runDailyDecision(options) {
+  const now = options.now ?? new Date();
+  if (!isDecisionBriefSlot(now)) {
+    return { ok: true, skipped: "not-decision-slot" };
+  }
+
+  const refresh = await options.refreshFacts();
+  const marketDate = currentUsEasternTradingDay(now);
+  const members = options.db.prepare(`
+    SELECT id FROM members
+    WHERE status = 'active' AND id <> '__legacy_system__'
+    ORDER BY id
+  `).all();
+  const owners = [];
+  for (const member of members) {
+    const ownerId = String(member.id);
+    const brief = buildDecisionBrief({
+      ownerId,
+      marketDate,
+      generatedAt: now.toISOString(),
+      dataAsOf: latestNewsTime(options.db),
+      sourceHealth: refresh.sourceHealth ?? { scheduledReport: "ok" },
+      degradedReasons: refresh.degradedReasons ?? [],
+      evaluations: loadRecentEvaluations(options.db, ownerId, now),
+      risks: loadOwnerRisks(options.db, ownerId, now),
+      todos: loadOwnerTodos(options.db, ownerId)
+    });
+    const persisted = persistDecisionBrief(options.db, brief);
+    owners.push({ ownerId, status: persisted.status, itemCount: persisted.items.length });
+  }
+  return { ok: true, marketDate, owners };
+}
+
+function refreshFactsWithScheduledReport(repoRoot, marketDate) {
+  const script = resolve(repoRoot, "apps/openclaw-config/scripts/scheduled-report.mjs");
+  const result = spawnSync(process.execPath, [script, "daily", "prepare", marketDate], {
+    cwd: repoRoot,
+    env: process.env,
+    encoding: "utf8",
+    timeout: 45 * 60_000
+  });
+  if (result.status !== 0) {
+    const detail = String(result.stderr || result.stdout || `exit ${result.status}`).trim().slice(-1200);
+    throw new Error(`日报事实刷新失败：${detail}`);
+  }
+  return { sourceHealth: { scheduledReport: "ok" } };
+}
+
+const isMainModule = process.argv[1]
+  ? resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  : false;
+
+if (isMainModule) {
+  const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+  loadLocalEnv(repoRoot);
+  const now = new Date();
+  const paths = resolveRuntimePaths(repoRoot);
+  const db = openTradingDatabase(paths.dbPath);
+  try {
+    const result = await runDailyDecision({
+      db,
+      now,
+      refreshFacts: async () => refreshFactsWithScheduledReport(repoRoot, currentUsEasternTradingDay(now))
+    });
+    console.log(JSON.stringify(result));
+  } finally {
+    db.close();
+  }
+}

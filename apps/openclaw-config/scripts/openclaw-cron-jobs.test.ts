@@ -15,9 +15,9 @@ describe("managed OpenClaw cron jobs", () => {
     ]);
     expect(jobs).toEqual([
       expect.objectContaining({
-        cron: "0 20 * * 2-6",
+        cron: "0 20,21 * * 1-5",
         timezone: "Asia/Shanghai",
-        systemEvent: expect.stringContaining("pnpm report:daily:run")
+        systemEvent: expect.stringContaining("pnpm decision:daily:run")
       }),
       expect.objectContaining({
         cron: "0 20 * * 1",

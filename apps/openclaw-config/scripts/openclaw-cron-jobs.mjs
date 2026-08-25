@@ -7,14 +7,14 @@ export function buildManagedOpenClawCronJobs(repoRoot) {
   return [
     {
       name: "openclaw-trading-daily-report",
-      description: "OpenClaw-owned daily trading report with quality validation.",
-      cron: "0 20 * * 2-6",
+      description: "OpenClaw-owned premarket daily decision brief with quality validation.",
+      cron: "0 20,21 * * 1-5",
       timezone: "Asia/Shanghai",
       agent: "control",
       session: "main",
       wake: "next-heartbeat",
       timeoutSeconds: 900,
-      systemEvent: buildScheduleMarker(root, "pnpm report:daily:run", "daily report quality pipeline")
+      systemEvent: buildScheduleMarker(root, "pnpm decision:daily:run", "daily decision quality pipeline")
     },
     {
       name: "openclaw-trading-weekly-report",

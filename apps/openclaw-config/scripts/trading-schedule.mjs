@@ -45,6 +45,35 @@ export function currentUsEasternTradingDay(date = new Date()) {
   return getZonedParts(date, NEW_YORK_TIMEZONE).dateLabel;
 }
 
+function nyLocalTimeUtcMs(dateLabel, hour, minute) {
+  const localFieldsAsUtc = Date.parse(
+    `${dateLabel}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00.000Z`
+  );
+  const firstOffset = nyUtcOffsetMinutes(new Date(localFieldsAsUtc));
+  const firstGuess = localFieldsAsUtc - firstOffset * 60_000;
+  const refinedOffset = nyUtcOffsetMinutes(new Date(firstGuess));
+  return refinedOffset === firstOffset ? firstGuess : localFieldsAsUtc - refinedOffset * 60_000;
+}
+
+/**
+ * True only at the candidate instant exactly 90 minutes before the regular
+ * NYSE 09:30 America/New_York open. Holiday coverage is fail-loud: a missing
+ * year must never silently cancel every future decision brief.
+ */
+export function isDecisionBriefSlot(date = new Date()) {
+  const instant = date instanceof Date ? date : new Date(date);
+  const dateLabel = currentUsEasternTradingDay(instant);
+  const regularTradingDate = isUsRegularTradingDate(dateLabel);
+  if (regularTradingDate === null) {
+    assertCalendarCoverage(instant);
+  }
+  if (regularTradingDate !== true) {
+    return false;
+  }
+  const openMs = nyLocalTimeUtcMs(dateLabel, 9, 30);
+  return openMs - instant.getTime() === 90 * 60_000;
+}
+
 // ---------------------------------------------------------------------------
 // Task 21 (2026-07-28 spec-drift plan): calendar predicates the SCHEDULED
 // jobs need, as opposed to the "is the market open right this second"

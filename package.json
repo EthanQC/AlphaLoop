@@ -20,6 +20,7 @@
     "report:weekly:prepare": "node apps/openclaw-config/scripts/scheduled-report.mjs weekly prepare",
     "report:weekly:deliver": "node apps/openclaw-config/scripts/scheduled-report.mjs weekly deliver",
     "report:weekly:run": "node apps/openclaw-config/scripts/scheduled-report.mjs weekly run",
+    "decision:daily:run": "node apps/openclaw-config/scripts/daily-decision.mjs",
     "report:scheduled": "node apps/openclaw-config/scripts/scheduled-report.mjs",
     "stock-analysis:targets": "node apps/openclaw-config/scripts/stock-analysis.mjs targets",
     "stock-analysis:list-targets": "node apps/openclaw-config/scripts/stock-analysis.mjs list-targets",
