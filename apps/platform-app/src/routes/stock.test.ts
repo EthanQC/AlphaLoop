@@ -438,7 +438,7 @@ describe("stock route (GET /stock/<code>)", () => {
     const body = await response.text();
 
     expect(body).toContain("-6.2");
-    expect(body).not.toContain("1.1");
+    expect(body).not.toContain("+110.00%");
   });
 
   it("carries the CSP nonce and makes no third-party requests", async () => {

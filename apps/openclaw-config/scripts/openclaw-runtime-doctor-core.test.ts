@@ -3521,6 +3521,15 @@ describe("round 6 - deploy-path checks", () => {
       expect(codes).toContain("public-tunnel.cloudflared_not_loaded");
       expect(codes).toContain("public-tunnel.duplicate_user_connector");
       expect(analysis.ok).toBe(false);
+
+      const stopped = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        publicTunnel: {
+          launchdJob: { ...runningCloudflared, state: "exited" },
+          publicUrl: "https://reports.example/health",
+          healthProbe: { ok: true, status: 200, body: { ok: true, service: "platform-app" } }
+        }
+      }));
+      expect(stopped.findings.find((finding) => finding.code === "public-tunnel.cloudflared_not_running")?.severity).toBe("error");
     });
 
     it("fails closed on missing URL, unreachable public health, and a wrong response", async () => {
@@ -3546,6 +3555,15 @@ describe("round 6 - deploy-path checks", () => {
         }
       }));
       expect(wrong.findings.find((finding) => finding.code === "public-tunnel.unexpected_body")?.severity).toBe("error");
+
+      const badStatus = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        publicTunnel: {
+          launchdJob: runningCloudflared,
+          publicUrl: "https://reports.example/health",
+          healthProbe: { ok: true, status: 503, body: null }
+        }
+      }));
+      expect(badStatus.findings.find((finding) => finding.code === "public-tunnel.unexpected_status")?.severity).toBe("error");
     });
   });
 
