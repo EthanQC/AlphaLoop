@@ -2486,7 +2486,7 @@ function shiftDateLabel(dateLabel, days) {
 
 function expectedDecisionMarketDate(now) {
   const parts = getZonedParts(now, NEW_YORK_TIMEZONE);
-  const duePassed = parts.hour > 8 || (parts.hour === 8 && parts.minute >= 0);
+  const duePassed = parts.hour >= 9;
   let candidate = parts.dateLabel;
   const currentState = isUsRegularTradingDate(candidate);
   if (currentState === null) {
@@ -2506,6 +2506,40 @@ function expectedDecisionMarketDate(now) {
     candidate = shiftDateLabel(candidate, -1);
   }
   return null;
+}
+
+function firstSuccessfulDecisionCronInstallAt(snapshot, nowMs) {
+  const head = String(snapshot.gitHead ?? snapshot.git?.head ?? "");
+  if (!head) {
+    return null;
+  }
+  const receipts = readLedgerEntries(snapshot)
+    .filter((entry) => (
+      Number(entry?.step) === 5
+      && Number(entry?.exitCode) === 0
+      && String(entry?.head ?? "") === head
+      && entry?.finishedAt
+    ))
+    .map((entry) => ({ finishedAt: String(entry.finishedAt), finishedMs: Date.parse(String(entry.finishedAt)) }))
+    .filter((entry) => Number.isFinite(entry.finishedMs) && entry.finishedMs <= nowMs)
+    .sort((left, right) => left.finishedMs - right.finishedMs);
+  return receipts.length === 0 ? null : receipts[0].finishedAt;
+}
+
+function decisionCronMissedExpectedOpportunityOnInstall(snapshot, expectedDate, nowMs) {
+  const installedAt = firstSuccessfulDecisionCronInstallAt(snapshot, nowMs);
+  const installedMs = Date.parse(String(installedAt ?? ""));
+  if (!Number.isFinite(installedMs)) {
+    return null;
+  }
+  const parts = getZonedParts(new Date(installedMs), NEW_YORK_TIMEZONE);
+  if (parts.dateLabel > expectedDate) {
+    return installedAt;
+  }
+  if (parts.dateLabel < expectedDate) {
+    return null;
+  }
+  return parts.hour >= 8 ? installedAt : null;
 }
 
 // The decision pipeline can be "installed" while silently producing nothing:
@@ -2576,6 +2610,15 @@ function checkDecisionCoreHealth(snapshot, nowMs) {
     const missingOwners = owners.filter((ownerId) => !briefOwners.has(ownerId));
     if (missingOwners.length > 0) {
       const latest = db.prepare("SELECT MAX(market_date) AS market_date FROM decision_briefs").get()?.market_date;
+      const installedAfterOpportunity = latest
+        ? null
+        : decisionCronMissedExpectedOpportunityOnInstall(snapshot, expectedDate, nowMs);
+      if (installedAfterOpportunity) {
+        return [warn(
+          "decision-core.brief_not_yet_due_since_install",
+          `今日决策从未产出；当前版本的定时任务安装于 ${installedAfterOpportunity}，已经错过市场日 ${expectedDate} 的 08:00 America/New_York 生成机会。不会伪造历史简报；若下一个真实决策窗口后仍无产出，本检查会升级为 error。`
+        )];
+      }
       return [error(
         "decision-core.brief_stale",
         `今日决策应覆盖市场日 ${expectedDate}，但 ${missingOwners.length}/${owners.length} 位活跃成员没有简报（最近市场日=${latest ?? "从未产出"}）。请运行 pnpm decision:daily:run 并检查事实刷新。`

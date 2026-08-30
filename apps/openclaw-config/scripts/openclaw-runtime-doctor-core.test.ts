@@ -3323,6 +3323,16 @@ describe("round 6 - deploy-path checks", () => {
   });
 
   describe("daily decision core health", () => {
+    function deployedWithDecisionCronAt(finishedAt: string): Array<Record<string, unknown>> {
+      return Array.from({ length: 8 }, (_, step) => ({
+        attempt: "decision-bootstrap-deploy",
+        step,
+        exitCode: 0,
+        head: "bf2f570",
+        finishedAt
+      }));
+    }
+
     function decisionDb(options: { marketDate?: string; delivery?: "sent" | "failed" | "skipped" } = {}): string {
       const dbPath = join(makeTempDir("alphaloop-decision-doctor-"), "trading.sqlite");
       const db = openTradingDatabase(dbPath);
@@ -3403,6 +3413,102 @@ describe("round 6 - deploy-path checks", () => {
         nowMs: Date.parse("2026-08-25T13:00:00.000Z")
       }));
       expect(failed.findings.find((finding) => finding.code === "decision-core.delivery_failed")?.severity).toBe("error");
+    });
+
+    it("warns on a first install that happened after the most recent decision opportunity", async () => {
+      const dbPath = decisionDb();
+      const analysis = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath,
+        nowMs: Date.parse("2026-08-30T13:00:00.000Z"),
+        gitHead: "bf2f570",
+        deployLedger: deployedWithDecisionCronAt("2026-08-30T10:40:42.696Z")
+      }));
+
+      expect(analysis.findings.find((finding) => finding.code === "decision-core.brief_not_yet_due_since_install")?.severity).toBe("warn");
+      expect(analysis.findings.find((finding) => finding.code === "decision-core.brief_stale")).toBeUndefined();
+      expect(analysis.ok).toBe(true);
+    });
+
+    it("still fails after the first real decision opportunity following installation", async () => {
+      const dbPath = decisionDb();
+      const analysis = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath,
+        nowMs: Date.parse("2026-08-31T13:00:00.000Z"),
+        gitHead: "bf2f570",
+        deployLedger: deployedWithDecisionCronAt("2026-08-30T10:40:42.696Z")
+      }));
+
+      expect(analysis.findings.find((finding) => finding.code === "decision-core.brief_stale")?.severity).toBe("error");
+      expect(analysis.ok).toBe(false);
+    });
+
+    it("warns when same-day cron installation missed 08:00 America/New_York", async () => {
+      const dbPath = decisionDb();
+      const analysis = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath,
+        nowMs: Date.parse("2026-08-31T15:00:00.000Z"),
+        gitHead: "bf2f570",
+        deployLedger: deployedWithDecisionCronAt("2026-08-31T12:05:00.000Z")
+      }));
+
+      expect(analysis.findings.find((finding) => finding.code === "decision-core.brief_not_yet_due_since_install")?.severity).toBe("warn");
+      expect(analysis.findings.find((finding) => finding.code === "decision-core.brief_stale")).toBeUndefined();
+    });
+
+    it("does not require the current market date before the one-hour wake window closes", async () => {
+      const dbPath = decisionDb();
+      const analysis = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath,
+        nowMs: Date.parse("2026-08-31T12:30:00.000Z"),
+        gitHead: "bf2f570",
+        deployLedger: deployedWithDecisionCronAt("2026-08-30T10:40:42.696Z")
+      }));
+
+      expect(analysis.findings.find((finding) => finding.code === "decision-core.brief_not_yet_due_since_install")?.message).toContain("2026-08-28");
+      expect(analysis.findings.find((finding) => finding.code === "decision-core.brief_stale")).toBeUndefined();
+    });
+
+    it("does not renew first-install grace when cron is reinstalled after a missed run", async () => {
+      const dbPath = decisionDb();
+      const initial = deployedWithDecisionCronAt("2026-08-31T11:00:00.000Z");
+      const analysis = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath,
+        nowMs: Date.parse("2026-08-31T13:05:00.000Z"),
+        gitHead: "bf2f570",
+        deployLedger: initial.concat({
+          attempt: "decision-cron-reinstall",
+          step: 5,
+          exitCode: 0,
+          head: "bf2f570",
+          finishedAt: "2026-08-31T13:01:00.000Z"
+        })
+      }));
+
+      expect(analysis.findings.find((finding) => finding.code === "decision-core.brief_stale")?.severity).toBe("error");
+      expect(analysis.findings.find((finding) => finding.code === "decision-core.brief_not_yet_due_since_install")).toBeUndefined();
+    });
+
+    it("rejects headless or future cron receipts as first-install evidence", async () => {
+      const headlessDbPath = decisionDb();
+      const headlessLedger = deployedWithDecisionCronAt("2026-08-30T10:40:42.696Z").map((entry) => (
+        Number(entry.step) === 5 ? { ...entry, head: null } : entry
+      ));
+      const headless = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath: headlessDbPath,
+        nowMs: Date.parse("2026-08-30T13:00:00.000Z"),
+        gitHead: "bf2f570",
+        deployLedger: headlessLedger
+      }));
+      expect(headless.findings.find((finding) => finding.code === "decision-core.brief_stale")?.severity).toBe("error");
+
+      const futureDbPath = decisionDb();
+      const future = await doctor.analyzeOpenClawRuntimeSnapshot(baseline({
+        dbPath: futureDbPath,
+        nowMs: Date.parse("2026-08-30T13:00:00.000Z"),
+        gitHead: "bf2f570",
+        deployLedger: deployedWithDecisionCronAt("2026-09-01T10:40:42.696Z")
+      }));
+      expect(future.findings.find((finding) => finding.code === "decision-core.brief_stale")?.severity).toBe("error");
     });
 
     it("passes a current v21 brief whose latest delivery succeeded", async () => {

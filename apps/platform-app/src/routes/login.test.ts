@@ -110,6 +110,12 @@ describe("email-code login", () => {
     db = memoryDb();
     new MemberRepository(db).upsert(makeMember());
     clock = new Date(T0);
+    // The login route consumes the injected clock above, while the shared
+    // session verifier intentionally uses Date.now() in production. Keep both
+    // sides of this end-to-end test on the same deterministic clock so the
+    // fixed T0 does not make every freshly issued cookie look expired as the
+    // real calendar advances.
+    vi.spyOn(Date, "now").mockImplementation(() => clock.getTime());
     sent = [];
     sendResult = { ok: true };
     pending = [];
