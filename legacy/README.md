@@ -1,0 +1,36 @@
+# legacy/
+
+这里是重构前的完整旧树：提交 `346dba1` 时仓库根目录下除 `knowledge/` 以外的全部内容，原样搬入，只为查阅和逐块移植而保留。
+
+**这里的任何东西都不会被安装、构建、测试或运行。** 根目录的 workspace、tsconfig、检查脚本和 Docker 构建上下文都不包含本目录。
+
+说明：旧的根 `README.md` 改名为 `README.pre-reborn.md`（给本文件让位），其余路径与 `346dba1` 一致。
+
+## 规则
+
+1. 移植 = 在新结构里重写，不是把文件搬回去。
+2. 一块内容移植完成后，从 `legacy/` 里删掉对应的旧文件。
+3. 判断为不值得移植的内容，同样直接删掉。
+4. `legacy/` 最终必须清空并移除；它不是长期归档，历史在 git 里。
+
+## 待移植候选
+
+只列下面这些；清单之外的内容默认不移植。
+
+| 候选 | 旧位置（供查阅） |
+| --- | --- |
+| 交易安全规则（已写入根 `AGENTS.md`） | `AGENTS.md` |
+| action / watch / quiet 三态决策卡的数据契约，含 `whyShown` 字段 | `packages/shared-types/src/decision.ts`、`decision-cards.ts` |
+| 论点（thesis）与只追加的判断历史 | `packages/shared-types/src/domain.ts`、`database.ts`，`apps/openclaw-config/scripts/thesis-outcome.mjs` |
+| 预测台账与按计划评分 | `apps/openclaw-config/scripts/prediction-outcome.mjs` |
+| “先出事实表，模型给出的数字对照事实表核验”的报告设计 | `apps/openclaw-config/scripts/report-facts.mjs`、`stock-facts-store.mjs` |
+| 持仓 / 关注列表相关性的思路（规则要重写） | `apps/openclaw-config/scripts/news-relevance.mjs` |
+| 作为纯函数的提醒规则引擎 | `apps/openclaw-config/scripts/market-alerts-engine.mjs` |
+| longport SDK 适配层 | `apps/longbridge-cli/src/longport-adapter.ts`、`sdk-mapping.ts` |
+| 任务运行记录、心跳、失败分类与备份的思路 | `apps/openclaw-config/scripts/job-run-log.mjs`、`scheduled-job-heartbeat.mjs`、`backup-trading-data.mjs` |
+| 数据时间、新鲜度、降级状态的展示纪律 | `packages/shared-types/src/decision.ts`，`apps/openclaw-config/scripts/stock-analysis-freshness.mjs` |
+| 设计 token | `apps/platform-app/src/render/tokens.ts` |
+
+## 可直接删除的候选
+
+`reports/` 里是历史上生成的报告（日报、周报、个股分析、模拟盘记录，共 26 个文件），不是源码，属于删除候选。
