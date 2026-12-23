@@ -1,0 +1,15 @@
+# HTTPS in front of the site: Caddy gets and renews the certificate for SITE_DOMAIN and compresses
+# responses. Point the domain's DNS at this server first.
+{$SITE_DOMAIN} {
+	encode zstd gzip
+	header ?Strict-Transport-Security "max-age=31536000"
+	header ?X-Frame-Options "SAMEORIGIN"
+	header ?X-Content-Type-Options "nosniff"
+	header ?Referrer-Policy "strict-origin-when-cross-origin"
+	header ?Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	# The API counts per-address limits (feedback, ingest) by X-Real-IP. Behind a CDN, list its ranges
+	# in the global `servers { trusted_proxies static <ranges> }` option so {client_ip} is the reader's address.
+	reverse_proxy api:3000 {
+		header_up X-Real-IP {client_ip}
+	}
+}
