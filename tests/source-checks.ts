@@ -13,9 +13,16 @@ export function assertNoViolations(violations: Map<string, Violation[]>) {
   assert.deepEqual(problems, [], problems.join("\n"));
 }
 
+/**
+ * AlphaLoop engine-patch (guard scope): top-level folders that sit beside the engine in this repository
+ * and hold no engine code. The repository-shape checks skip them. `tracked` in architecture.test.ts
+ * repeats the same list.
+ */
+export const OUTSIDE_ENGINE = /^(?:legacy|quant|knowledge)\//;
+
 export function sourceFiles(...patterns: string[]): string[] {
   return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...patterns],
-    { cwd: root, encoding: "utf8" }).split("\0").filter(file => file && existsSync(path.join(root, file)));
+    { cwd: root, encoding: "utf8" }).split("\0").filter(file => file && !OUTSIDE_ENGINE.test(file) && existsSync(path.join(root, file)));
 }
 
 /** Reader-facing web files across the app, module web code and site TSX components (excluding tests and .d.ts). */
