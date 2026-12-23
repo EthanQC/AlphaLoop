@@ -8,12 +8,15 @@
 上游某个提交 ──(git archive，整棵树)──▶ engine-upstream ──(普通 git merge)──▶ reborn
 ```
 
-- `engine-upstream` 是一个孤儿分支，每次同步在上面加一个提交，内容是上游某个提交的整棵树（外加下面的布局调整）。它只由 `tools/sync-engine.sh` 写入，没有任何我方改动。
+- `engine-upstream` 是一个孤儿分支，每次同步在上面加一个提交，内容是上游某个提交的整棵树（外加下面的布局调整）。它只由 `tools/sync-engine.sh` 写入，没有任何我方改动。脚本在调整布局之前会核对：解包出来的树必须与上游那个提交的树完全一致（tree id 相同），否则停下。`git archive` 会漏掉上游标了 `export-ignore` 的路径，这一步就是为了不让快照悄悄缺文件。
+- `engine-upstream` 是**本地分支**，`git clone` 不会创建它。全新克隆之后要先重建，脚本在它缺失时会打印可以照抄的命令：远端有同名分支时用 `git branch engine-upstream origin/engine-upstream`，没有时取 `reborn` 上最近一次合入的快照提交（那次合并的第二个父提交）。将来推送 `reborn` 时是否一并推送 `engine-upstream`，由仓库所有者决定。
 - `reborn` 通过普通的 `git merge engine-upstream` 接收更新。我方的引擎补丁、对 `industry/`、`site/`、`modules/` 的改写都是 `reborn` 上的普通提交；上游新增和删除的文件自动传播，冲突只出现在双方都改过的地方，也就是本来就该人工移植的地方。
 - 不把上游仓库加为 remote，不导入上游历史。同步脚本每次临时克隆一份，用完即删。
 - 当前快照的上游地址、完整提交 sha、提交时间记录在根目录的 `ENGINE_VERSION`（三行）。
 
 首次导入：`fdfc5bc`（`engine: AIHOT @5744633`），合并提交 `f1ce871`。
+
+`reborn` 上从 `6c211b3` 到 `b69f616` 的五个提交是搬迁的中间状态，不能单独检出来使用：根目录还没有 `AGENTS.md` 和 `CLAUDE.md`（交易安全规则当时只在 `legacy/` 里），`6c211b3` 连根 `.gitignore` 也没有，`f1ce871` 的 `.gitignore` 只有引擎自己的部分。从 `0f34c1e` 起根目录才完整；bisect 时跳过前面这五个。
 
 ## vendor 分支上的布局调整
 
@@ -44,16 +47,30 @@
 
 目前只有这一个。合并后用 `git grep -n "engine-patch" tests/` 确认两处标记都还在。
 
+这个补丁里有两份同样的目录名单：`tests/source-checks.ts` 的 `OUTSIDE_ENGINE`，和 `tests/architecture.test.ts` 里 `tracked()` 用的正则。增减目录时两处一起改；只改前一处，环境变量模板守卫和北京时间守卫照旧会扫到新目录。
+
 ### 追加了我方段落的引擎文件
 
 | 文件 | 提交 | 内容 |
 | --- | --- | --- |
-| `.gitignore` | `c71f396` | 文件末尾追加：`.env` 类文件、`runtime/`、`logs/`、SQLite 文件、`quant/.venv/`、`quant/data/`、`knowledge/notes/private-repo/`。 |
-| `.dockerignore` | `c71f396` | 文件末尾追加：`legacy`、`quant`、`knowledge`、`docs/alphaloop`、`tools`（`Dockerfile` 用 `COPY . .`，镜像不需要这些）。 |
+| `.gitignore` | `c71f396`、`320a2e8` | 文件末尾追加：`.env` 类文件（含 `<名字>.env` 和 `.envrc`，模板除外）；根目录和 `quant/` 下的 `runtime/`、`logs/`；根目录的 `tmp/`、`coverage/`、`.worktrees/`；`*.log`；Playwright 的本地目录；SQLite、`*.db`、DuckDB 文件；Python 的缓存和虚拟环境；`quant/data/`；`knowledge/notes/private-repo`。 |
+| `.dockerignore` | `c71f396`、`320a2e8` | 文件末尾追加：`legacy`、`quant`、`knowledge`、`docs/alphaloop`、`tools`，以及 `runtime`、`logs`、`tmp`、`coverage`、`.worktrees`、Playwright 的本地目录和任意深度的 `*.env`、`*.log`、SQLite、`*.db`、DuckDB 文件（`Dockerfile` 用 `COPY . .`，镜像不需要这些）。 |
+
+`runtime/` 和 `logs/` 是有意锚定的（根目录，以及 `quant/` 下任意深度）：不锚定的写法会连引擎源码里同名的目录一起忽略，那里的新文件 git 和引擎守卫都看不到。新增一个会产生运行数据的顶层目录时，要在我方段落里给它补上规则。
 
 ## 同步步骤
 
-前提：在 `reborn` 上，工作区干净，已执行 `. tools/env.sh`。
+前提：在 `reborn` 上，工作区干净，已执行 `. tools/env.sh`，本地有 `engine-upstream` 分支（见上文“模型”）。
+
+脚本对要同步到的提交有两个要求，不满足就停下：
+
+- 它在上游的默认分支上。要取别的分支上的提交，把 `ENGINE_UPSTREAM_MIRROR` 指向一个检出了那个分支的克隆。
+- 它是上一个快照的后代。有意往回退，或者上游改写了历史时，加 `--allow-non-descendant`。
+
+两个环境变量：
+
+- `ENGINE_UPSTREAM_MIRROR`：从这个地址或本地路径取快照，代替上游地址（`ENGINE_VERSION` 里记录的始终是上游地址）。脚本会把这个地址打印出来，不要用带凭据的 URL。
+- `ENGINE_SYNC_TRAILER`：提交信息的最后一行。脚本默认不加署名行；由 Agent 执行时，把它设成该 Agent 的署名行（`Co-Authored-By: ...`）。
 
 1. 选定要同步到的上游提交，记下它的 sha。
 2. 预览：`tools/sync-engine.sh --dry-run <sha>`。它临时克隆上游（需要能访问上游仓库），打印“手工移植清单”，不提交任何东西。
@@ -64,9 +81,11 @@
    git worktree add <临时目录> engine-upstream
    cd <临时目录>
    npm ci && npm run typecheck && npm run build -w @aihot/web && npm run test:standalone
-   DATABASE_URL=postgres://<user>:<password>@127.0.0.1:<port>/<name>_test npm test   # 需要 PostgreSQL 17
+   DATABASE_URL=postgres://<user>:<password>@127.0.0.1:<port>/<name>_test npm test
    cd - && git worktree remove <临时目录>
    ```
+
+   `npm test` 需要 PostgreSQL 17 服务端，以及 `PATH` 上 17 版的 `pg_dump` 和 `pg_restore`；只有 Docker 的机器怎么准备，见 [`running.md`](running.md)。
 
 5. 过一遍移植清单（见下一节）。
 6. 合并：`git switch reborn && git merge engine-upstream`。冲突的处理：

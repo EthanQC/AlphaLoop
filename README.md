@@ -32,16 +32,21 @@ AlphaLoop 是一个个人、单用户的美股研究与决策平台：把资讯�
 
 ## 运行检查
 
-需要 Node.js 24（>= 24.22.1，含 npm）。`tools/env.sh` 会在 `~/.local/share/node-v24.*-linux-x64` 下找官方二进制包并放到 `PATH` 最前。
+需要 Node.js >= 24.22.1（含 npm）。`tools/env.sh` 依次尝试：
+
+1. 环境变量 `ALPHALOOP_NODE_HOME` 指向的安装目录（里面有 `bin/node` 和 `bin/npm`）；设了就只用它。
+2. `PATH` 上已有的 Node.js：版本够新、旁边的 npm 能运行就直接采用（nvm、发行版软件包、Homebrew、CI 镜像都属于这种）。
+3. `~/.local/share/node-v24.*-linux-x64` 下的官方二进制包，取最新的一个放到 `PATH` 最前。
 
 ```bash
 . tools/env.sh
 tools/check.sh
 ```
 
-`tools/check.sh` 依次执行类型检查、网页构建、免数据库测试和架构测试。它不跑需要数据库的测试（`npm test`，需要 PostgreSQL 17）、浏览器测试和 Docker 构建，脚本开头有完整说明。
+`tools/check.sh` 依次执行类型检查、网页构建、免数据库测试和架构测试。它不跑需要数据库的测试（`npm test`，需要 PostgreSQL 17 服务端和 17 版的 `pg_dump`、`pg_restore`）、浏览器测试和 Docker 构建，脚本开头有完整说明。
 
-引擎如何跟随上游更新，见 [`docs/alphaloop/engine-sync.md`](docs/alphaloop/engine-sync.md)。
+- 数据库测试怎么跑、用 docker compose 启动前必须改的设置：[`docs/alphaloop/running.md`](docs/alphaloop/running.md)。
+- 引擎如何跟随上游更新：[`docs/alphaloop/engine-sync.md`](docs/alphaloop/engine-sync.md)。
 
 ## 许可与署名
 

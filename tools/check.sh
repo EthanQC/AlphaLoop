@@ -9,10 +9,12 @@
 #   5. tests/architecture.test.ts      the repository-shape guards, minus the two that query a database
 #
 # Does NOT run:
-#   - npm test: the database-backed suite. It needs PostgreSQL 17 and
+#   - npm test: the database-backed suite. It needs a PostgreSQL 17 server, pg_dump and pg_restore
+#     of version 17 on PATH (tests/backup.test.ts runs them; without them 15 of its tests fail), and
 #       DATABASE_URL=postgres://<user>:<password>@127.0.0.1:<port>/<name>_test npm test
 #     (the name must end in _test or _ci; the database is created and migrated automatically).
 #     The two architecture guards skipped in step 5 run only there.
+#     docs/alphaloop/running.md shows how to get all of this on a machine that only has Docker.
 #   - npm run test:web: needs Playwright browsers.
 #   - node scripts/smoke.ts: needs a running site.
 #   - docker build and docker compose.

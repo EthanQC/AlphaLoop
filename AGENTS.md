@@ -85,12 +85,13 @@ AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本�
 ## 6. 常用命令
 
 ```bash
-. tools/env.sh     # 把 Node.js 24.x（>= 24.22.1，含 npm）放到 PATH 最前；之后才能用 npm
+. tools/env.sh     # 确保 PATH 上的 node 和 npm 是 Node.js >= 24.22.1；之后才能用 npm
 tools/check.sh     # 类型检查、网页构建、免数据库测试、架构测试；脚本开头写明了它不跑什么
 ```
 
-- 数据库测试不在 `tools/check.sh` 里：需要 PostgreSQL 17，`DATABASE_URL=postgres://<user>:<password>@127.0.0.1:<port>/<name>_test npm test`（库名必须以 `_test` 或 `_ci` 结尾）。
-- 引擎同步：`tools/sync-engine.sh <上游提交 sha>`，它在合并之前停下。完整流程见 `docs/alphaloop/engine-sync.md`。
+- 数据库测试不在 `tools/check.sh` 里：需要 PostgreSQL 17 服务端，以及 `PATH` 上 17 版的 `pg_dump` 和 `pg_restore`（`tests/backup.test.ts` 会真实调用它们，缺了这个文件有 15 项失败）。命令是 `DATABASE_URL=postgres://<user>:<password>@127.0.0.1:<port>/<name>_test npm test`（库名必须以 `_test` 或 `_ci` 结尾）。只有 Docker 的机器怎么准备，见 `docs/alphaloop/running.md`。
+- 引擎同步：`tools/sync-engine.sh <上游提交 sha>`，它在合并之前停下。完整流程见 `docs/alphaloop/engine-sync.md`。由 Agent 执行时要设置 `ENGINE_SYNC_TRAILER`，否则生成的提交没有署名行。
+- 用 docker compose 启动之前，先读 `docs/alphaloop/running.md` 的“私有部署的硬性设置”：默认配置会把网站发布到所有网卡。
 - 分支：在 `reborn` 上工作；`engine-upstream` 只由同步脚本写入；不要改 `main`。
 
 ## 7. 上游文档
