@@ -1,1 +1,2 @@
-notes/private-repo/
+# No trailing slash: a symlink of that name is a file to git and must be ignored as well.
+notes/private-repo
