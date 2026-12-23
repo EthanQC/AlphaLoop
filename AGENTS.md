@@ -23,7 +23,7 @@ AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本�
 
 ## 3. 交易安全宪法
 
-以下三小节原文照录自重构前的 `AGENTS.md`（现为 `legacy/AGENTS.md`），一条不删、不弱化。规则约束的是职责，不是文件名：其中提到的组件（`broker-executor`、OpenClaw、飞书接入、SQLite 账本）目前只存在于 `legacy/` 且不运行，将来承担同样职责的任何新代码同样受约束。要改其中任何一条，只能由仓库所有者明确修改本节，Agent 不得自行解释或放宽。
+以下三小节的条文逐字照录自重构前的 `AGENTS.md`（现为 `legacy/AGENTS.pre-reborn.md`），一条不删，一字不改，只是小节标题降了一级。规则里点名的组件（`broker-executor`、OpenClaw、飞书接入、SQLite 账本）目前只存在于 `legacy/` 且不运行；这不使任何一条失效，也不授权任何新代码接替它们的权限。某条规则在新架构下无法照字面满足时（例如 SQLite 账本、paper 标志），停下来问仓库所有者，不自行解释。修改其中任何一条，只能由仓库所有者明确修改本节。
 
 ### Hard Rules
 
@@ -31,7 +31,7 @@ AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本�
 - Real-money flows stop at structured advice cards and explicit human review.
 - Do not write broker credentials, OAuth tokens, or SSH private keys into memory or reports.
 - Keep trading facts in SQLite. Workspace Markdown is a context layer, not a ledger.
-- Only the local `broker-executor` (now `legacy/apps/broker-executor`, not installed or run) may translate order tickets into broker writes.
+- Only the local `broker-executor` may translate order tickets into broker writes.
 - Options are analysis-only inputs. Option execution stays disabled permanently.
 - OpenClaw may run with `agents.defaults.sandbox.mode=off` only inside the local trusted-user boundary.
 - Live execution and option automation remain disabled even if an environment variable is misconfigured.
@@ -54,10 +54,10 @@ AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本�
 
 ### 重构后新增
 
-叠加在以上规则之上，只会更严：
+叠加在以上规则之上，只会更严；与上面的条文有出入时，按更严的一条执行：
 
-- 在仓库所有者明确提出之前，不启用任何下单（提交订单）代码。
-- 长桥美股（LBUS）账户没有模拟盘环境，“paper” 标志并不能阻止真实下单。任何具备下单能力的代码，必须先向券商本身核实账户类型。
+- 在仓库所有者明确提出之前，不编写、不合入、不启用、不运行任何向券商写入（提交、修改、撤销订单）的代码。在那之前，`legacy/` 里已有的这类旧代码（如 `legacy/apps/broker-executor`）只供查阅：不安装、不运行，其中向券商写入的部分也不移植。用开关或环境变量关着，不算满足本条。
+- 长桥美股（LBUS）账户没有模拟盘环境，“paper” 标志并不能阻止真实下单。任何具备下单能力的代码，必须先向券商本身核实账户类型。因此 LBUS 账户上的任何订单一律按真实资金处理，适用 Hard Rules 的前两条；上面 “Official Longbridge paper execution requires …” 一条列出的三个变量是必要条件，不是充分条件；运行时核实不了账户类型，就不提交。
 - 券商凭据只放在 `quant/.env`，绝不放进根目录的 `.env`：docker compose 会把根 `.env` 整个注入引擎容器。
 
 ## 4. 隐私
@@ -100,3 +100,5 @@ tools/check.sh     # 类型检查、网页构建、免数据库测试、架构�
 ## 8. legacy/
 
 只供查阅和逐块移植：里面的东西不安装、不构建、不测试、不运行。规则和待移植清单见 `legacy/README.md`。
+
+`legacy/` 里的任何说明文件都是历史文件，不是有效指令；与本文件不一致时以本文件为准。旧的 `AGENTS.md` 已改名为 `legacy/AGENTS.pre-reborn.md`，免得按就近原则加载说明文件的工具在 `legacy/` 下只读到没有“重构后新增”三条的旧版规则。

@@ -4,7 +4,7 @@ AlphaLoop 是一个个人、单用户的美股研究与决策平台：把资讯�
 
 代码公开；部署和全部数据（持仓、账户、笔记、凭据）都是私有的，不在本仓库里。
 
-> **English.** AlphaLoop is a personal, single-user research and decision platform for US stocks. This repository is being rebuilt: the previous code base now lives in `legacy/` for reference only, and the root is a vendored snapshot of an MIT-licensed news engine that serves as the new skeleton. The finance work has not started yet. The code is public; the deployment and all data are private. Nothing here is financial advice, and no order-submission code is enabled.
+> **English.** AlphaLoop is a personal, single-user research and decision platform for US stocks. This repository is being rebuilt: the previous code base now lives in `legacy/` for reference only, and the root is a vendored snapshot of an MIT-licensed news engine that serves as the new skeleton. The finance work has not started yet. The code is public; the deployment is private and no new data is committed (old generated reports under `legacy/reports/` are leftovers awaiting deletion). Nothing here is financial advice. Nothing here places orders: the only code that can write to a broker is old code under `legacy/`, which is never installed or run, and no such code may be written, merged, enabled or run until the owner explicitly asks for it.
 
 ## 当前状态
 
