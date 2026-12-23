@@ -19,23 +19,50 @@ fontsource-noto-sans-sc-*.tgz
 # AlphaLoop overlay. Everything above is the engine's own list, kept as-is.
 # ---------------------------------------------------------------------------
 
-# Secrets: .env and .env.* at any depth; only templates may be committed.
+# Secrets: .env, .env.* and <name>.env at any depth (the engine reads credentials from
+# <AIHOT_CREDENTIALS_DIR>/<group>.env); only templates may be committed.
 .env
 .env.*
+*.env
+.envrc
 !.env.example
 !.env.*.example
+!*.example.env
 
-# Runtime state and logs
-runtime/
-logs/
+# Runtime state, logs and scratch output. The folder rules are anchored on purpose: the root, and any
+# depth under quant/ (legacy/ has its own .gitignore). A bare `runtime/` or `logs/` would also hide a
+# source folder of that name inside the engine, where neither git nor the engine guards
+# (git ls-files --exclude-standard) would ever see a new file.
+/runtime/
+/logs/
+/quant/**/runtime/
+/quant/**/logs/
+/tmp/
+/coverage/
+/.worktrees/
+*.log
+
+# Local agent and browser tooling (session snapshots and screenshots)
+.playwright-mcp/
+.playwright-cli
 
 # Local databases
 *.sqlite
 *.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.duckdb
+*.duckdb.*
 
 # quant (Python, uv)
 quant/.venv/
 quant/data/
+.venv/
+__pycache__/
+.pytest_cache/
 
-# Private notes (also ignored by knowledge/.gitignore)
-knowledge/notes/private-repo/
+# Private notes (also ignored by knowledge/.gitignore). No trailing slash: a symlink of that name
+# is a file to git and must be ignored as well.
+knowledge/notes/private-repo

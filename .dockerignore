@@ -16,3 +16,16 @@ quant
 knowledge
 docs/alphaloop
 tools
+runtime
+logs
+tmp
+coverage
+.worktrees
+.playwright-mcp
+.playwright-cli
+**/*.env
+**/*.log
+**/*.sqlite*
+**/*.db
+**/*.db-*
+**/*.duckdb*
