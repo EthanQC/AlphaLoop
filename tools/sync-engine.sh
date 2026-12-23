@@ -65,7 +65,8 @@ cd "$repo"
 
 [ -z "$(git status --porcelain)" ] || die "the working tree is not clean; commit or stash your changes first"
 git show-ref --verify --quiet "refs/heads/$VENDOR_BRANCH" || die "branch $VENDOR_BRANCH does not exist"
-if git worktree list --porcelain | grep -qx "branch refs/heads/$VENDOR_BRANCH"; then
+worktrees="$(git worktree list --porcelain)"
+if grep -qx "branch refs/heads/$VENDOR_BRANCH" <<< "$worktrees"; then
   die "branch $VENDOR_BRANCH is checked out in a worktree; switch away from it first"
 fi
 
