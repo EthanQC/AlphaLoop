@@ -2,9 +2,9 @@
 
 ## 1. 这是什么
 
-AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本仓库内重建。代码公开；部署和全部数据都是私有的，不进仓库。
+AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本仓库内重建。代码公开；部署是私有的，新产生的数据（持仓、账户、凭据、私人笔记）一律不进仓库。仓库里现有的数据类内容都是从旧树原样带来的：`legacy/reports/` 里历史上生成的报告（带有账户净资产和持仓一类的数字，报告里标为模拟盘；删除候选，见 `legacy/README.md`），和 `knowledge/` 里的流程与模板笔记。
 
-当前状态：旧代码整体搬进了 `legacy/`；根目录换成了第三方资讯引擎的快照作为新骨架；金融部分尚未开始。
+当前状态：旧代码（`knowledge/` 除外）整体搬进了 `legacy/`；根目录换成了第三方资讯引擎的快照作为新骨架；金融部分尚未开始。
 
 ## 2. 目录与归属
 
@@ -18,7 +18,7 @@ AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本�
 
 - `.gitignore` 和 `.dockerignore` 是引擎文件，末尾追加了我方段落；只改我方段落。
 - 现在携带的引擎补丁列在 `docs/alphaloop/engine-sync.md`。每多一个补丁，每次同步就多一处可能的冲突，能不加就不加。
-- 新增顶层目录：不要叫 `clients`、`ops`、`reference`（引擎测试会扫描这些名字）；里面如果有 TS/JS、测试文件或 `.env.example`，要同时加进守卫范围补丁（`tests/source-checks.ts`）和 `.dockerignore`。
+- 新增顶层目录：不要叫 `clients`、`ops`、`reference`，这三个名字引擎自己在用：导入图检查（`tests/import-graph.ts`）把 `clients/` 和 `ops/` 当作引擎代码来扫描，北京时间守卫（`tests/architecture.test.ts`）给顶层 `reference/` 留了专门的例外。里面如果有 TS/JS、测试文件或 `.env.example`，要加进守卫范围补丁的**两处**名单，两处必须一致：`tests/source-checks.ts` 的 `OUTSIDE_ENGINE`，和 `tests/architecture.test.ts` 里 `tracked()` 用的同一个正则；只改一处，环境变量模板守卫和北京时间守卫照旧会扫到新目录。同时加进 `.dockerignore` 的我方段落；会产生运行数据的，再在 `.gitignore` 的我方段落里加忽略规则。
 - `quant/` 不进根目录的 npm workspace。
 
 ## 3. 交易安全宪法
@@ -71,6 +71,8 @@ AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本�
 - 仓库外私有上下文目录里的任何内容，以及 `knowledge/notes/private-repo/` 里的内容。
 
 示例和测试数据一律用编造的值。拿不准是否算个人数据，就不提交，先问。
+
+`legacy/` 是从 `main` 原样搬来的，里面有早于本节的历史内容：`legacy/reports/` 的历史报告，以及个别示例配置和测试里的本机绝对路径。它们不是可以照做的先例：不要复制进新代码或新文档，随 `legacy/` 的清理一并删除。
 
 ## 5. 范围纪律
 
