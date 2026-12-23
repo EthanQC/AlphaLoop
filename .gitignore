@@ -14,3 +14,28 @@ apps/web/.react-router/
 # Font package unpacked to regenerate the report nameplates (docs/customize.md)
 package/
 fontsource-noto-sans-sc-*.tgz
+
+# ---------------------------------------------------------------------------
+# AlphaLoop overlay. Everything above is the engine's own list, kept as-is.
+# ---------------------------------------------------------------------------
+
+# Secrets: .env and .env.* at any depth; only templates may be committed.
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Runtime state and logs
+runtime/
+logs/
+
+# Local databases
+*.sqlite
+*.sqlite-*
+
+# quant (Python, uv)
+quant/.venv/
+quant/data/
+
+# Private notes (also ignored by knowledge/.gitignore)
+knowledge/notes/private-repo/
