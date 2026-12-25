@@ -137,4 +137,5 @@ def test_a_missing_bar_voids_the_judgement_instead_of_scoring_a_later_session(le
     raw = sqlite3.connect(tmp_path / "ledger.sqlite")
     hit, note = raw.execute("SELECT hit, note FROM outcomes").fetchone()
     assert hit is None and "do not line up" in note
+    assert ledger.voided() == 1
     assert ledger.forward_stats() == ()

@@ -92,6 +92,10 @@ def sections(card: Card) -> list[tuple[str, str]]:
     else:
         status.append(f"行情：{total - len(card.failures)}/{total} 个标的更新到 {card.expected_bar_day}")
     status.extend(f"❌ {symbol}：{reason}" for symbol, reason in card.failures)
+    status.extend(
+        f"⚠️ {symbol}：这次刷新失败（{reason}），用的是缓存里已结算的日线，日期没有落后"
+        for symbol, reason in card.refresh_failed
+    )
     age = card.holdings_age_sessions
     holdings_line = f"持仓文件日期：{card.holdings_as_of}（之后已过 {age} 个交易日）"
     if card.holdings_stale:
@@ -135,6 +139,8 @@ def sections(card: Card) -> list[tuple[str, str]]:
         )
     else:
         ledger.append("前瞻 N=0：还没有到期并结算的判断。")
+    if card.voided:
+        ledger.append(f"作废 {card.voided} 条（疑似拆股、行情源改过基准价或缺日线），不计入上面的命中率。")
     out.append(("判断台账", "\n".join(ledger)))
 
     out.append(

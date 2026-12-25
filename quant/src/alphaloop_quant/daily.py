@@ -63,6 +63,8 @@ class Card:
     forward: tuple[ForwardStat, ...]
     newly_scored: int
     new_judgments: int
+    refresh_failed: tuple[tuple[str, str], ...] = ()  # (symbol, reason): current bar, but from the cache
+    voided: int = 0  # judgements that could not be scored (split, restated close, missing bar)
 
     @property
     def all_prices_failed(self) -> bool:
@@ -104,6 +106,8 @@ def build_card(
     lines: list[SymbolLine] = []
     failures: list[tuple[str, str]] = []
     closes: dict[str, float] = {}
+    stale_closes: dict[str, list] = {}
+    refresh_failed: list[tuple[str, str]] = []
     new_judgments = 0
     for symbol in holdings.all_symbols():
         entry = series.get(symbol)
@@ -116,10 +120,13 @@ def build_card(
         if last.day < expected:
             reason = f"行情停在 {last.day}，应到 {expected}" + (f"（{entry.error}）" if entry.error else "")
             failures.append((symbol, reason))
+            stale_closes[symbol] = [last.day.isoformat(), last.close]  # shown on the card, so kept
             lines.append(
                 SymbolLine(symbol, symbol in held, last.day, last.close, {}, None, "行情过期，未出区间", ())
             )
             continue
+        if entry.error:
+            refresh_failed.append((symbol, entry.error))
         closes[symbol] = last.close
         splits = tuple(suspected_splits(entry.bars))
         rule_price = second_buy_rule_price(entry.bars)
@@ -183,6 +190,7 @@ def build_card(
             ],
             "watchlist": list(holdings.watchlist),
             "closes": closes,
+            "stale_closes": stale_closes,
         },
     )
     ledger.add_snapshot(
@@ -221,4 +229,6 @@ def build_card(
         forward=ledger.forward_stats(),
         newly_scored=newly_scored,
         new_judgments=new_judgments,
+        refresh_failed=tuple(refresh_failed),
+        voided=ledger.voided(),
     )

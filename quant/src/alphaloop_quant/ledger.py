@@ -309,6 +309,10 @@ class Ledger:
             scored += 1
         return scored
 
+    def voided(self) -> int:
+        """Judgements that reached their target but could not be scored."""
+        return self._db.execute("SELECT COUNT(*) FROM outcomes WHERE hit IS NULL").fetchone()[0]
+
     def forward_stats(self) -> tuple[ForwardStat, ...]:
         rows = self._db.execute(
             "SELECT j.kind AS kind, MAX(j.nominal) AS nominal, COUNT(*) AS n, SUM(o.hit) AS hits"

@@ -170,3 +170,13 @@ def test_the_event_section_says_what_is_missing(ledger):
     series = {"AAA": good("AAA", 1), "BBB": good("BBB", 2), "WWW": good("WWW", 3)}
     card = build_card(HOLDINGS, series, NOW, None, ledger, "❌ 宏观日历没取到（timeout）")
     assert "宏观日历没取到" in render_markdown(card)
+
+
+def test_a_failed_refresh_served_from_a_current_cache_is_said_on_the_card(ledger):
+    cached = PriceSeries("AAA", good("AAA", 1).bars, NOW, True, "URLError: timed out")
+    card = build_card(
+        HOLDINGS, {"AAA": cached, "BBB": good("BBB", 2), "WWW": good("WWW", 3)}, NOW, None, ledger
+    )
+    assert card.refresh_failed == (("AAA", "URLError: timed out"),) and not card.failures
+    assert len(card.lines[0].forecasts) == 5
+    assert "AAA：这次刷新失败（URLError: timed out），用的是缓存" in render_markdown(card)
