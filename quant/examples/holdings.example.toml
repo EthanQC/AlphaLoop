@@ -1,0 +1,36 @@
+# 持仓文件示例。里面的数字全部是编造的。
+# 用法：复制到 ~/.config/alphaloop/holdings.toml（仓库之外），照券商 App 里的数字改。
+# 真实的持仓文件不要放进仓库。
+
+as_of = 2026-12-24        # 这些数字是哪一天从券商 App 读的；超过 3 个交易日没更新，卡片会提醒
+cash = 4200.00            # 美元现金
+
+watchlist = ["KO", "XOM"] # 只看不持有的标的
+
+[[positions]]
+symbol = "MSFT"
+shares = 6
+sector = "软件"           # 板块名自己起，同一板块写成一样的字
+
+[[positions]]
+symbol = "JNJ"
+shares = 12
+sector = "医药"
+
+[[positions]]
+symbol = "SPY"
+shares = 5
+etf = true                # 指数 ETF：不计入“板块数”和“每板块个股数”，计入现金占比和集中度
+
+# 以下三项是你笔记里写过的规则，不写就用这些默认值。
+[rules]
+min_cash_ratio = 0.30         # 现金不低于总资产的 30%
+max_sectors = 5               # 个股不超过 5 个板块
+max_names_per_sector = 2      # 每个板块不超过 2 只个股
+# max_single_name_ratio = 0.20  # 单一标的上限（含 ETF 穿透）。笔记里没有这条，想要再打开
+
+# ETF 穿透权重：算“单一标的集中度”时，把 ETF 里的成分股摊回去。
+# 权重要自己从基金公司的持仓页抄，系统不替你编；不写的 ETF 按整只计。下面的数字是编造的。
+[lookthrough.SPY]
+MSFT = 0.065
+JNJ = 0.010

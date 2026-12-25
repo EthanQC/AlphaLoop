@@ -2,9 +2,9 @@
 
 ## 1. 这是什么
 
-AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本仓库内重建。代码公开；部署是私有的，新产生的数据（持仓、账户、凭据、私人笔记）一律不进仓库。仓库里现有的数据类内容都是从旧树原样带来的：`legacy/reports/` 里历史上生成的报告（带有账户净资产和持仓一类的数字，报告里标为模拟盘；删除候选，见 `legacy/README.md`），和 `knowledge/` 里的流程与模板笔记。
+AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本仓库内重建。代码公开；部署是私有的，新产生的数据（持仓、账户、凭据、私人笔记）一律不进仓库。仓库里现有的数据类内容只有从旧树原样带来的 `knowledge/` 里的流程与模板笔记。旧树里历史上生成的报告（`legacy/reports/`，带有模拟盘的账户净资产和持仓数字）已从 `reborn` 上删除，但仍留在 `main` 的历史里。
 
-当前状态：旧代码（`knowledge/` 除外）整体搬进了 `legacy/`；根目录换成了第三方资讯引擎的快照作为新骨架；金融部分尚未开始。
+当前状态：旧代码（`knowledge/` 除外）整体搬进了 `legacy/`；根目录换成了第三方资讯引擎的快照作为新骨架；金融部分从 `quant/` 起步：每日一卡（价格区间、纪律检查、判断台账）已有，提醒、事件、模型尚未开始。
 
 ## 2. 目录与归属
 
@@ -14,7 +14,7 @@ AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本�
 | --- | --- | --- |
 | ENGINE：引擎，来自上游 | `apps/`、`packages/`、`database/`、`tests/`、`scripts/`、`deploy/`、`assets/`、`docs/`（含 `docs/upstream/`，不含 `docs/alphaloop/`）、`Dockerfile`、`docker-compose.yml`、`package.json`、`package-lock.json`、`tsconfig.base.json` 和各 workspace 的 `tsconfig.json`、`.env.example`、`ENGINE_VERSION`、`LICENSE`、`NOTICE` | 只有两条路：`tools/sync-engine.sh`（经 `engine-upstream` 分支合入），或一个提交信息以 `engine-patch:` 开头并写明原因的提交。`LICENSE` 与 `NOTICE` 必须保留，不改。 |
 | OVERLAY：叠加层 | `industry/`、`site/`、`modules/` | 归我们重写。上游对这些路径的改动随合并到达，冲突由人手工移植。 |
-| OWN：自有 | `tools/`、`docs/alphaloop/`、`knowledge/`、`legacy/`，根目录的 `AGENTS.md`、`CLAUDE.md`、`README.md`，以及将来的 `quant/`（Python，uv：行情数据、模型、判断台账、提醒） | 正常开发。 |
+| OWN：自有 | `tools/`、`docs/alphaloop/`、`knowledge/`、`legacy/`，根目录的 `AGENTS.md`、`CLAUDE.md`、`README.md`、`LICENSE-ALPHALOOP`，以及 `quant/`（Python，uv：行情数据、模型、判断台账、提醒） | 正常开发。 |
 
 - `.gitignore` 和 `.dockerignore` 是引擎文件，末尾追加了我方段落；只改我方段落。
 - 现在携带的引擎补丁列在 `docs/alphaloop/engine-sync.md`。每多一个补丁，每次同步就多一处可能的冲突，能不加就不加。
@@ -72,7 +72,7 @@ AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本�
 
 示例和测试数据一律用编造的值。拿不准是否算个人数据，就不提交，先问。
 
-`legacy/` 是从 `main` 原样搬来的，里面有早于本节的历史内容：`legacy/reports/` 的历史报告，以及个别示例配置和测试里的本机绝对路径。它们不是可以照做的先例：不要复制进新代码或新文档，随 `legacy/` 的清理一并删除。
+`legacy/` 是从 `main` 原样搬来的，里面有早于本节的历史内容：个别示例配置和测试里的本机绝对路径（历史报告 `legacy/reports/` 已删除）。它们不是可以照做的先例：不要复制进新代码或新文档，随 `legacy/` 的清理一并删除。
 
 ## 5. 范围纪律
 
@@ -89,6 +89,7 @@ AlphaLoop 是一个个人、单用户的美股研究与决策平台，正在本�
 tools/check.sh     # 类型检查、网页构建、免数据库测试、架构测试；脚本开头写明了它不跑什么
 ```
 
+- `quant/` 的检查是另一个脚本：`tools/check-quant.sh`（ruff 与 pytest；测试不联网，不碰行情源和飞书）。日常命令、数据放在哪、用了哪些外部数据源，见 `quant/README.md`。持仓文件和台账都在仓库之外。
 - 数据库测试不在 `tools/check.sh` 里：需要 PostgreSQL 17 服务端，以及 `PATH` 上 17 版的 `pg_dump` 和 `pg_restore`（`tests/backup.test.ts` 会真实调用它们，缺了这个文件有 15 项失败）。命令是 `DATABASE_URL=postgres://<user>:<password>@127.0.0.1:<port>/<name>_test npm test`（库名必须以 `_test` 或 `_ci` 结尾）。只有 Docker 的机器怎么准备，见 `docs/alphaloop/running.md`。
 - 引擎同步：`tools/sync-engine.sh <上游提交 sha>`，它在合并之前停下。完整流程见 `docs/alphaloop/engine-sync.md`。由 Agent 执行时要设置 `ENGINE_SYNC_TRAILER`，否则生成的提交没有署名行。
 - 用 docker compose 启动之前，先读 `docs/alphaloop/running.md` 的“私有部署的硬性设置”：默认配置会把网站发布到所有网卡。
