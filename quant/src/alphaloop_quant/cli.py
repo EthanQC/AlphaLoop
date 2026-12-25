@@ -107,6 +107,11 @@ def cmd_score(args: argparse.Namespace) -> int:
         scored = ledger.score_pending(series, now)
     failed = [s for s, entry in series.items() if not entry.bars]
     print(f"scored {scored} judgement(s); {len(symbols)} symbol(s) had open judgements")
+    for symbol, entry in series.items():
+        if entry.bars and entry.error:
+            print(
+                f"{symbol}: refresh failed ({entry.error}); scored from cached bars up to {entry.bars[-1].day}"
+            )
     if failed:
         print(f"no bars for: {', '.join(failed)}", file=sys.stderr)
     return EXIT_NO_DATA if symbols and len(failed) == len(symbols) else EXIT_OK
