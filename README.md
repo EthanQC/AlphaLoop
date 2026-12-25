@@ -12,7 +12,7 @@ AlphaLoop 是一个个人、单用户的美股研究与决策平台：把资讯�
 
 - 旧代码（提交 `346dba1` 里除 `knowledge/` 以外的整棵树）搬进了 `legacy/`，只供查阅和逐块移植，不安装、不构建、不运行。
 - 第三方资讯引擎以快照方式放在根目录，通过 `engine-upstream` 分支跟随上游；版本记录在 `ENGINE_VERSION`。
-- `industry/`、`site/` 目前仍是引擎自带的示例内容，尚未改写成本项目自己的。
+- `site/` 的名称、标识和配色已换成本项目自己的；`industry/`（信源、分类、提示词）仍是引擎自带的示例内容，尚未改写。
 - 金融部分从 `quant/` 起步：每日一卡（按波动率给的价格区间、纪律检查、只追加的判断台账）已可运行，见 [`quant/README.md`](quant/README.md)；提醒、事件、模型尚未开始。
 
 ## 目录
@@ -52,5 +52,5 @@ tools/check.sh
 ## 许可与署名
 
 - **引擎代码**的版权归其作者数字生命卡兹克所有，按 MIT 许可证使用，见 [`LICENSE`](LICENSE) 和 [`NOTICE`](NOTICE)。上游仓库：<https://github.com/KKKKhazix/AIHOT>。字体等第三方素材各有自己的许可，同见 `NOTICE`。
-- 本项目不使用上游站点的名字和 Logo 作为自己的名称或标识（`NOTICE` 写明这两样不在 MIT 许可范围内）。`site/` 里目前还留着引擎自带的示例站文件，尚未改写。
+- 本项目不使用上游站点的名字和 Logo 作为自己的名称或标识（`NOTICE` 写明这两样不在 MIT 许可范围内）。`site/` 的名称、标识和配色已换成本项目自己的。
 - **本项目自己的代码和文档**（`tools/`、`quant/`、`legacy/`、`docs/alphaloop/`，根目录的 `AGENTS.md`、`CLAUDE.md`、`README.md`，以及本项目对 `industry/`、`site/`、`modules/` 的改写）按 MIT 许可证发布，见 [`LICENSE-ALPHALOOP`](LICENSE-ALPHALOOP)。根目录的 `LICENSE` 文件是引擎的许可证文本，两个文件各管各的部分。`knowledge/` 里的笔记不是代码，许可尚未决定。

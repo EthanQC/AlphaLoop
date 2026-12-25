@@ -1,0 +1,112 @@
+/* AlphaLoop's palette, fonts and corners, over the engine's defaults (apps/web/app/app.css): only the values of
+   its semantic tokens change here. Logo.tsx imports this file, so it reaches every page with the root's styles;
+   the `html` in the selectors outranks the engine's `:root` and `[data-theme]` in whichever order they load.
+   Values come from the previous AlphaLoop app (render/tokens.ts, its name noted beside each value). "derived"
+   marks steps that app did not have; text steps keep at least 4.5:1 on the page and on cards. */
+
+html:root {
+  /* body's font; .mono */
+  --font-sans: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* .btn and .nav-item 9, .ask 11, .card 16 and, on desktop, 18 */
+  --radius-control: 9px;
+  --radius-tile: 11px;
+  --radius-card: 16px;
+  --radius-panel: 16px;
+  --radius-sheet: 18px;
+
+  --bg: #f2f5fa; /* bg */
+  --bg-sunk: #e7ecf4; /* page */
+  --bg-muted: #e1e8f2; /* line */
+  --surface: #ffffff; /* card */
+  --surface-2: #f7fafe; /* card2 */
+  --raised: #ffffff; /* card */
+  --sidebar: #f2f5fa; /* bg */
+  --daybar: #e7ecf4; /* page */
+  --ink: #12233f; /* ink */
+  --ink-2: #2b3c58; /* derived: ink to sub */
+  --ink-3: #4b5c79; /* derived: ink to sub */
+  --ink-4: #5a6b87; /* sub */
+  --line: #e1e8f2; /* line */
+  --line-strong: #c9d5ec; /* btn2-border */
+  --line-soft: #e7ecf4; /* page */
+  --accent: #1e40af; /* accent */
+  --accent-ink: #1e40af; /* accent */
+  --accent-soft: rgba(30, 64, 175, 0.09); /* accent-soft (#eaf0fb on a card), see-through so it also shows on the page */
+  --accent-softer: rgba(30, 64, 175, 0.05); /* derived */
+  --accent-contrast: #ffffff; /* .btn.primary */
+  --note: #5a6b87; /* sub */
+  --hot: #c62f26; /* down (#d5342b), darkened: it is 4.4:1 on the page */
+  --hot-soft: rgba(213, 52, 43, 0.08); /* down */
+  --amber: #b45309; /* amber */
+  --amber-ink: #b45309; /* amber */
+  --amber-soft: #fff7e8; /* amber-bg */
+  --ok: #12805c; /* up */
+  --ok-soft: #e8f3ee; /* up-bg */
+  --ok-ink: #0f6e4f; /* up, darkened: it is 4.3:1 on up-bg */
+  --rank-1: #c62f26; /* as hot */
+  --rank-2: #c2471a; /* derived: down to amber */
+  --rank-3: #b45309; /* amber */
+  --rank-rest: #5a6b87; /* sub */
+  /* Cards are flat with a hairline; only what floats has a shadow. */
+  --shadow-card: none;
+  --shadow-card-hover: 0 3px 12px rgba(30, 50, 90, 0.07);
+  --shadow-soft: 0 4px 12px rgba(30, 50, 90, 0.08);
+  --shadow-thumb: 0 1px 2px rgba(30, 50, 90, 0.14);
+  --shadow-pop: 0 26px 60px rgba(30, 50, 90, 0.14); /* shadow */
+  --prose-ink: #12233f; /* ink */
+  --code-bg: #f7fafe; /* card2 */
+  --code-keyword: #1e40af; /* accent */
+  --code-string: #12805c; /* up */
+  --code-number: #b45309; /* amber */
+  --code-meta: #c62f26; /* as hot */
+  --selection: rgba(30, 64, 175, 0.16); /* accent */
+}
+
+html[data-theme="dark"] {
+  --bg: #0a0e1a; /* bg */
+  --bg-sunk: #151c30; /* card2 */
+  --bg-muted: #1e2740; /* line */
+  --surface: #101627; /* card */
+  --surface-2: #151c30; /* card2 */
+  --raised: #232b44; /* frame: the lit tab has to stand out from its card2 track */
+  --sidebar: #0c1120; /* nav-bg */
+  --daybar: #0c1220; /* tape-bg */
+  --ink: #e8ecf5; /* ink */
+  --ink-2: #cbd3e4; /* derived: ink to sub */
+  --ink-3: #b0b9ce; /* derived: ink to sub */
+  --ink-4: #98a2bb; /* sub */
+  --line: #1e2740; /* line */
+  --line-strong: #2a3554; /* btn2-border */
+  --line-soft: #182036; /* derived: card2 to line */
+  --accent: #38bdf8; /* accent */
+  --accent-ink: #38bdf8; /* accent */
+  --accent-soft: #12213a; /* accent-soft */
+  --accent-softer: rgba(56, 189, 248, 0.06); /* derived */
+  --accent-contrast: #04263a; /* .btn.primary */
+  --note: #98a2bb; /* sub */
+  --hot: #ff5c5c; /* down */
+  --hot-soft: rgba(255, 92, 92, 0.12); /* down */
+  --amber: #f5b84b; /* amber */
+  --amber-ink: #f5b84b; /* amber */
+  --amber-soft: #1d1a10; /* amber-bg */
+  --ok: #34d399; /* up */
+  --ok-soft: #0e271f; /* up-bg */
+  --ok-ink: #34d399; /* up */
+  --rank-1: #ff5c5c; /* down */
+  --rank-2: #fa8a54; /* derived: down to amber */
+  --rank-3: #f5b84b; /* amber */
+  --rank-rest: #98a2bb; /* sub */
+  --shadow-card-hover: none;
+  --shadow-soft: 0 6px 18px rgba(0, 0, 0, 0.4);
+  --shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-pop: 0 30px 80px rgba(0, 0, 0, 0.6); /* shadow */
+  --prose-ink: #e8ecf5; /* ink */
+  --code-bg: #0c1220; /* tape-bg */
+  --code-keyword: #38bdf8; /* accent */
+  --code-string: #34d399; /* up */
+  --code-number: #f5b84b; /* amber */
+  --code-meta: #ff5c5c; /* down */
+  --selection: rgba(56, 189, 248, 0.24); /* accent */
+}
