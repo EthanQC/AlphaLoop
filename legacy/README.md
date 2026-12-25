@@ -34,9 +34,9 @@
 | 数据时间、新鲜度、降级状态的展示纪律 | `packages/shared-types/src/decision.ts`，`apps/openclaw-config/scripts/stock-analysis-freshness.mjs` |
 | 设计 token | `apps/platform-app/src/render/tokens.ts` |
 
-## 可直接删除的候选
+## 已删除与待清理
 
-`reports/` 里是历史上生成的报告（日报、周报、个股分析、模拟盘记录，共 26 个文件），不是源码，属于删除候选。其中的日报、周报和 `reports/official-paper/` 的记录带有账户净资产、现金和持仓一类的数字（报告里标为模拟盘）。删不删由仓库所有者决定。
+`reports/`（历史上生成的日报、周报、个股分析、模拟盘记录，共 26 个文件，带有模拟盘的账户净资产、现金和持仓数字）已按仓库所有者的决定从 `reborn` 上删除。
 
 另有 6 个文件（示例配置和测试，在 `apps/openclaw-config/` 与 `packages/shared-types/` 下）写着形如 `/Users/<用户名>/...` 的本机绝对路径，同样早于现在的隐私规则；所在的文件删除或移植时一并去掉，不要带进新代码。
 
