@@ -19,7 +19,12 @@ from .sessions import Event
 SOURCE = "tradingview-economic-calendar"
 SOURCE_LABEL = "TradingView 经济日历"
 _URL = "https://economic-calendar.tradingview.com/events"
-_KEPT = ("id", "date", "title", "period", "importance", "forecast", "previous", "actual", "unit")
+# Everything needed to read a number later without the source: the displayed value, its magnitude
+# ("scale", such as K or M, when the source gives one), its unit, and the raw value.
+_KEPT = (
+    "id", "date", "title", "indicator", "period", "importance", "unit", "scale", "currency",
+    "forecast", "previous", "actual", "forecastRaw", "previousRaw", "actualRaw", "source",
+)  # fmt: skip
 HIGH_IMPORTANCE = 1
 
 
@@ -70,8 +75,10 @@ def _when(row: dict) -> datetime | None:
         return None
 
 
-def _number(value: object, unit: object) -> str:
-    return f"{value:g}{unit or ''}" if isinstance(value, int | float) else "—"
+def _number(value: object, row: dict) -> str:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return "—"
+    return f"{value:g}{row.get('scale') or ''}{row.get('unit') or ''}"
 
 
 def to_events(rows: list[dict]) -> tuple[Event, ...]:
@@ -82,8 +89,7 @@ def to_events(rows: list[dict]) -> tuple[Event, ...]:
         if when is None:
             continue
         period = f"{row['period']}；" if row.get("period") else ""
-        unit = row.get("unit")
-        detail = f"预期 {_number(row.get('forecast'), unit)}，前值 {_number(row.get('previous'), unit)}"
+        detail = f"预期 {_number(row.get('forecast'), row)}，前值 {_number(row.get('previous'), row)}"
         title = f"{row['title']}（{period}{detail}；来源 {SOURCE_LABEL}）"
         events.append(Event(when.date(), when.time().replace(tzinfo=None), title, "macro", ()))
     return tuple(events)

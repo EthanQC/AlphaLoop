@@ -57,3 +57,21 @@ def test_ledger_and_score_commands_work_on_an_empty_ledger(home, capsys):
     assert cli.main(["score", "--offline"]) == cli.EXIT_OK
     out = capsys.readouterr().out
     assert "no scored judgements yet" in out and "scored 0 judgement(s)" in out
+
+
+def test_env_file_comments_and_quotes(tmp_path, monkeypatch):
+    import os
+
+    from alphaloop_quant.cli import load_env_file
+
+    for key in ("AL_T_A", "AL_T_B", "AL_T_C", "AL_T_D"):
+        monkeypatch.delenv(key, raising=False)
+    path = tmp_path / ".env"
+    path.write_text(
+        'AL_T_A="x y" # note\nAL_T_B= # nothing set\nAL_T_C=plain # note\nAL_T_D=a#b\n', encoding="utf-8"
+    )
+    load_env_file(path)
+    assert os.environ.get("AL_T_A") == "x y" and "AL_T_B" not in os.environ
+    assert os.environ.get("AL_T_C") == "plain" and os.environ.get("AL_T_D") == "a#b"
+    for key in ("AL_T_A", "AL_T_C", "AL_T_D"):
+        monkeypatch.delenv(key, raising=False)

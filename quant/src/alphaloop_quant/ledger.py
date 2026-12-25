@@ -220,31 +220,37 @@ class Ledger:
         # The first judgement made from an origin session stands; a later one is not stored over it.
         if self.recorded(symbol, kind, origin_day) is not None:
             return False
-        with self._db:
-            cursor = self._db.execute(
-                "INSERT INTO judgments (run_id, created_at, symbol, kind, stat, horizon_sessions,"
-                " nominal, lower, upper, origin_day, origin_price, target_day, evidence_level, evidence_n,"
-                " evidence_coverage, method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    run_id,
-                    _iso(now),
-                    symbol,
-                    kind,
-                    stat,
-                    horizon,
-                    nominal,
-                    lower,
-                    upper,
-                    origin_day.isoformat(),
-                    origin_price,
-                    target_day.isoformat() if target_day else None,
-                    level,
-                    evidence_n,
-                    evidence_coverage,
-                    METHOD,
-                ),
-            )
-        return cursor.rowcount == 1
+        try:
+            with self._db:
+                cursor = self._db.execute(
+                    "INSERT INTO judgments (run_id, created_at, symbol, kind, stat, horizon_sessions,"
+                    " nominal, lower, upper, origin_day, origin_price, target_day, evidence_level,"
+                    " evidence_n, evidence_coverage, method)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        run_id,
+                        _iso(now),
+                        symbol,
+                        kind,
+                        stat,
+                        horizon,
+                        nominal,
+                        lower,
+                        upper,
+                        origin_day.isoformat(),
+                        origin_price,
+                        target_day.isoformat() if target_day else None,
+                        level,
+                        evidence_n,
+                        evidence_coverage,
+                        METHOD,
+                    ),
+                )
+            return cursor.rowcount == 1
+        except sqlite3.IntegrityError:
+            if self.recorded(symbol, kind, origin_day) is None:
+                raise
+            return False  # another run recorded it between the check and the insert
 
     def recorded(self, symbol: str, kind: str, origin_day: date) -> sqlite3.Row | None:
         """The judgement already held for this symbol, kind and origin session (current method)."""

@@ -40,10 +40,10 @@ def load_env_file(path: Path) -> None:
             continue
         key, _, value = line.partition("=")
         key, value = key.strip(), value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
+        if value[:1] in ("'", '"') and value.find(value[0], 1) > 0:
+            value = value[1 : value.find(value[0], 1)]  # what is inside the quotes; a comment may follow
         else:
-            value = value.split(" #", 1)[0].strip()  # a trailing comment is not part of the value
+            value = f" {value}".split(" #", 1)[0].strip()  # a comment is not part of the value
         if key and value:
             os.environ.setdefault(key, value)
 
@@ -109,9 +109,7 @@ def cmd_score(args: argparse.Namespace) -> int:
     print(f"scored {scored} judgement(s); {len(symbols)} symbol(s) had open judgements")
     for symbol, entry in series.items():
         if entry.bars and entry.error:
-            print(
-                f"{symbol}: refresh failed ({entry.error}); scored from cached bars up to {entry.bars[-1].day}"
-            )
+            print(f"{symbol}: refresh failed ({entry.error}); used cached bars up to {entry.bars[-1].day}")
     if failed:
         print(f"no bars for: {', '.join(failed)}", file=sys.stderr)
     return EXIT_NO_DATA if symbols and len(failed) == len(symbols) else EXIT_OK
