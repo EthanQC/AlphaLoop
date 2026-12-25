@@ -57,8 +57,9 @@ def _symbol_block(line: SymbolLine) -> str:
         rows.append(f"5 个交易日后收盘：80% {_price(five.lower)} – {_price(five.upper)}")
     evidence = [
         f"{_KIND_LABEL[kind]}→{_pct(item.evidence.coverage)}（N={item.evidence.n}）"
-        for kind, item in f.items()
         if item.evidence.coverage is not None
+        else f"{_KIND_LABEL[kind]}→尚无回测（N=0）"
+        for kind, item in f.items()
     ]
     if evidence:
         rows.append("证据（回测，本标的历史，标称→实际）：" + "；".join(evidence))
@@ -136,7 +137,8 @@ def sections(card: Card) -> list[tuple[str, str]]:
         (
             "怎么读",
             "区间由确定性代码按波动率计算，只说明价格可能落在哪里，不含涨跌方向。"
-            "“80%” 是标称概率，旁边的回测数字是同一方法在该标的历史上的实际比例。",
+            "“80%” 是标称概率，旁边的回测数字是同一方法在该标的历史上的实际比例。"
+            "5 日区间的回测样本逐日重叠（相邻两次共用 4 天），独立样本约为 N 的五分之一。",
         )
     )
     return out

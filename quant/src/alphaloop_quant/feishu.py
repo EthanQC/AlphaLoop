@@ -9,7 +9,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import http.client
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -17,7 +19,7 @@ from collections.abc import Callable
 from urllib.parse import urlsplit
 
 _ALLOWED_HOSTS = {"open.feishu.cn", "open.larksuite.com"}
-_HOOK_PATH = "/open-apis/bot/v2/hook/"
+_HOOK_PATH = re.compile(r"/open-apis/bot/v2/hook/[A-Za-z0-9_-]+")
 
 
 class FeishuError(RuntimeError):
@@ -31,15 +33,22 @@ def sign(timestamp: int, secret: str) -> str:
 
 
 def _check_url(webhook_url: str) -> None:
-    parts = urlsplit(webhook_url)
-    if (
-        parts.scheme != "https"
-        or parts.hostname not in _ALLOWED_HOSTS
-        or not parts.path.startswith(_HOOK_PATH)
-    ):
+    """Accept only a plain custom-bot webhook. The message never repeats the URL: it is a secret."""
+    try:
+        parts = urlsplit(webhook_url)
+        plain = (
+            parts.scheme == "https"
+            and parts.netloc in _ALLOWED_HOSTS  # netloc, not hostname: no user info, no port
+            and _HOOK_PATH.fullmatch(parts.path) is not None
+            and not parts.query
+            and not parts.fragment
+        )
+    except ValueError:
+        plain = False
+    if not plain:
         raise FeishuError(
             "FEISHU_WEBHOOK_URL is not a Feishu custom-bot webhook "
-            "(expected https://open.feishu.cn/open-apis/bot/v2/hook/<id>)"
+            "(expected exactly https://open.feishu.cn/open-apis/bot/v2/hook/<id>, nothing after the id)"
         )
 
 
@@ -68,12 +77,15 @@ def send(
         raw = post(request, timeout) if post else _post(request, timeout)
     except urllib.error.HTTPError as exc:
         raise FeishuError(f"Feishu answered HTTP {exc.code}") from None
-    except OSError as exc:
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        # Only the type: the text of these errors can contain the URL.
         raise FeishuError(f"could not reach Feishu: {type(exc).__name__}") from None
     try:
         answer = json.loads(raw)
-    except json.JSONDecodeError:
+    except ValueError:
         raise FeishuError("Feishu returned something that is not JSON") from None
+    if not isinstance(answer, dict):
+        raise FeishuError("Feishu returned something that is not a JSON object")
     code = answer.get("code", answer.get("StatusCode"))
     if code != 0:
         raise FeishuError(

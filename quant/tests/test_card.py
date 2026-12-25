@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 import pytest
@@ -129,3 +130,37 @@ def test_feishu_payload_is_a_serialisable_interactive_card(ledger):
     assert (
         len(json.dumps(payload, ensure_ascii=False).encode()) < 25_000
     )  # Feishu limits a card to about 30 KB
+
+
+def test_a_rerun_after_the_source_restates_a_bar_shows_what_the_ledger_holds(ledger):
+    series = {"AAA": good("AAA", 1), "BBB": good("BBB", 2), "WWW": good("WWW", 3)}
+    first = build_card(HOLDINGS, series, NOW, None, ledger)
+    bars = series["AAA"].bars
+    moved = (*bars[:-1], replace(bars[-1], close=bars[-1].close * 1.01))
+    again = build_card(
+        HOLDINGS, {**series, "AAA": PriceSeries("AAA", moved, NOW, False, None)}, NOW, None, ledger
+    )
+    assert again.new_judgments == 0
+    before, after = first.lines[0], again.lines[0]
+    assert after.symbol == "AAA" and "沿用首次记入台账" in after.note
+    for kind, forecast in before.forecasts.items():
+        assert (after.forecasts[kind].lower, after.forecasts[kind].upper) == (forecast.lower, forecast.upper)
+    assert after.rule_price == before.rule_price
+    assert again.lines[1].note is None  # an identical rerun is not flagged
+    assert "沿用首次记入台账" in render_markdown(again)
+
+
+def test_no_new_range_once_the_target_session_has_opened(ledger):
+    series = {"AAA": good("AAA", 1), "BBB": good("BBB", 2), "WWW": good("WWW", 3)}
+    opened = datetime(2026, 12, 28, 15, 0, tzinfo=UTC)  # 10:00 New York on the session after the last bar
+    card = build_card(HOLDINGS, series, opened, None, ledger)
+    assert all(not line.forecasts and "开盘后不再出新区间" in line.note for line in card.lines)
+    assert ledger.counts()["judgments"] == 3  # the rule prices only
+
+
+def test_ranges_recorded_before_the_open_are_still_shown_after_it(ledger):
+    series = {"AAA": good("AAA", 1), "BBB": good("BBB", 2), "WWW": good("WWW", 3)}
+    first = build_card(HOLDINGS, series, NOW, None, ledger)
+    later = build_card(HOLDINGS, series, datetime(2026, 12, 28, 15, 0, tzinfo=UTC), None, ledger)
+    assert later.new_judgments == 0 and later.lines[0].note is None
+    assert later.lines[0].forecasts["close_1d_80"].lower == first.lines[0].forecasts["close_1d_80"].lower

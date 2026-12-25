@@ -35,6 +35,9 @@ HISTORY_MAX = 1750  # bars read from the end of the series
 # every day removed this way.
 SPLIT_FACTORS = (2, 3, 4, 5, 6, 7, 8, 10, 15, 20, 25, 30, 40, 50)
 SPLIT_TOLERANCE = 0.08
+# From 4-for-1 up no ordinary day comes near, and the stock often moves a lot on the split day itself.
+# 3-for-2 is left out on purpose: its ratio is where a real one-day crash of a third would land.
+SPLIT_TOLERANCE_WIDE = 0.15
 
 
 class InsufficientHistory(ValueError):
@@ -81,9 +84,10 @@ def split_factor(prev_close: float, close: float) -> float | None:
     """k for a suspected k-for-1 split, 1/k for a reverse split, None for an ordinary day."""
     ratio = close / prev_close
     for k in SPLIT_FACTORS:
-        if abs(ratio * k - 1) <= SPLIT_TOLERANCE:
+        tolerance = SPLIT_TOLERANCE if k < 4 else SPLIT_TOLERANCE_WIDE
+        if abs(ratio * k - 1) <= tolerance:
             return float(k)
-        if abs(ratio / k - 1) <= SPLIT_TOLERANCE:
+        if abs(ratio / k - 1) <= tolerance:
             return 1.0 / k
     return None
 

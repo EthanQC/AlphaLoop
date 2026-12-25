@@ -115,3 +115,26 @@ def test_rule_prices_are_recorded_but_never_scored(ledger):
     assert ledger.add_rule_price(run, NOW, "AAA", "rule_second_buy", 80.0, bars[-3].day, bars[-3].close)
     assert ledger.pending_symbols() == ()
     assert ledger.score_pending(series(bars), NOW) == 0
+
+
+def test_replace_cannot_overwrite_a_recorded_judgement(ledger, tmp_path):
+    bars = make_bars(10)
+    run = ledger.start_run("card", NOW, {})
+    ledger.add_forecast(run, NOW, "AAA", forecast("close_1d_80", bars[-2], 1.0, 2.0), bars[-1].day)
+    raw = sqlite3.connect(tmp_path / "ledger.sqlite")  # another connection, default settings
+    with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+        raw.execute("INSERT OR REPLACE INTO judgments SELECT * FROM judgments")
+    with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+        raw.execute("INSERT OR REPLACE INTO runs SELECT * FROM runs")
+    assert ledger.recorded("AAA", "close_1d_80", bars[-2].day)["lower"] == 1.0
+
+
+def test_a_missing_bar_voids_the_judgement_instead_of_scoring_a_later_session(ledger, tmp_path):
+    bars = make_bars(10)
+    run = ledger.start_run("card", NOW, {})
+    ledger.add_forecast(run, NOW, "AAA", forecast("close_1d_80", bars[-3], 0.0, 1e9), bars[-2].day)
+    assert ledger.score_pending(series([*bars[:-2], bars[-1]]), NOW) == 1  # the target bar is absent
+    raw = sqlite3.connect(tmp_path / "ledger.sqlite")
+    hit, note = raw.execute("SELECT hit, note FROM outcomes").fetchone()
+    assert hit is None and "do not line up" in note
+    assert ledger.forward_stats() == ()

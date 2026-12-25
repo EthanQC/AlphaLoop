@@ -41,6 +41,8 @@ def load_env_file(path: Path) -> None:
         key, value = key.strip(), value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
+        else:
+            value = value.split(" #", 1)[0].strip()  # a trailing comment is not part of the value
         if key and value:
             os.environ.setdefault(key, value)
 
@@ -52,6 +54,8 @@ def _ledger() -> Ledger:
 def cmd_card(args: argparse.Namespace) -> int:
     now = datetime.now(UTC)
     holdings = load_holdings(args.holdings or config_dir() / "holdings.toml")
+    if holdings.as_of > now.astimezone(BEIJING).date():
+        raise HoldingsError(f"as_of is {holdings.as_of}, which is in the future: check the date")
     events = load_events(config_dir() / "events.toml")
     with _ledger() as ledger:
         symbols = (*holdings.all_symbols(), *ledger.pending_symbols())
@@ -113,12 +117,10 @@ def cmd_backtest(args: argparse.Namespace) -> int:
         last = entry.bars[-1]
         print(f"{symbol}: bars to {last.day}, close {last.close:.2f}, sigma {found[0].sigma:.4f}")
         for f in found:
-            lower = f"{f.lower:.2f}" if f.lower is not None else "-"
-            upper = f"{f.upper:.2f}" if f.upper is not None else "-"
             coverage = f"{f.evidence.coverage * 100:.1f}%" if f.evidence.coverage is not None else "n/a"
             print(
                 f"  {f.spec.kind:<12} nominal {f.spec.nominal * 100:.0f}%  walk-forward N={f.evidence.n:<5}"
-                f" actual {coverage:<6} next range {lower} .. {upper}"
+                f" actual {coverage}"
             )
     return status
 

@@ -119,3 +119,11 @@ def test_second_buy_rule_price_refuses_short_history_and_split_windows():
         Bar(b.day, b.open / 4, b.high / 4, b.low / 4, b.close / 4, b.volume) for b in bars[250:]
     ]
     assert second_buy_rule_price(split) is None
+
+
+def test_a_split_day_with_a_large_move_is_still_a_split_and_a_crash_of_a_third_is_not():
+    from alphaloop_quant.volatility import split_factor
+
+    assert split_factor(2213.40, 498.32) is not None  # 5-for-1 on a day the stock rose about 12%
+    assert split_factor(100.0, 67.0) is None  # a real one-day fall of a third stays in the data
+    assert split_factor(100.0, 80.0) is None

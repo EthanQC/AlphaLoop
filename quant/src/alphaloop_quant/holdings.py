@@ -128,12 +128,20 @@ def _lookthrough(raw: object) -> dict[str, dict[str, float]]:
     return result
 
 
+_TOP_LEVEL = frozenset({"as_of", "cash", "watchlist", "positions", "rules", "lookthrough"})
+
+
 def parse_holdings(text: str) -> Holdings:
     try:
         doc = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise HoldingsError(f"not valid TOML: {exc}") from exc
 
+    unknown = sorted(set(doc) - _TOP_LEVEL)
+    if unknown:
+        raise HoldingsError(
+            f"unknown top-level entries: {', '.join(unknown)} (allowed: {', '.join(sorted(_TOP_LEVEL))})"
+        )
     as_of = doc.get("as_of")
     if isinstance(as_of, datetime) or not isinstance(as_of, date):
         raise HoldingsError("as_of is required and must be a date such as 2026-12-24 (no quotes)")

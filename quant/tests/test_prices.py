@@ -65,3 +65,32 @@ def test_load_series_caches_reuses_and_falls_back(tmp_path):
     )
     assert offline["AAA"].bars == bars and offline["CCC"].bars == () and offline["CCC"].error
     assert calls == ["AAA"]
+
+
+def test_a_bar_that_was_still_moving_when_fetched_never_becomes_a_close(tmp_path):
+    bars = make_bars(30, end=date(2026, 12, 23))
+    during = datetime(2026, 12, 23, 15, 0, tzinfo=UTC)  # 10:00 New York: the last bar is unfinished
+    after = datetime(2026, 12, 24, 1, 0, tzinfo=UTC)  # 20:00 New York the same day
+
+    def down(symbol):
+        raise RuntimeError("connection dropped mid-body")  # not a PriceSourceError: still must not escape
+
+    load_series(["AAA"], cache_dir=tmp_path, now=during, fetch=lambda symbol: tuple(bars))
+    entry = load_series(["AAA"], cache_dir=tmp_path, now=after, fetch=down)["AAA"]
+    assert entry.last.day == date(2026, 12, 22) and "RuntimeError" in entry.error
+    offline = load_series(["AAA"], cache_dir=tmp_path, now=after, refresh=False)["AAA"]
+    assert offline.last.day == date(2026, 12, 22)
+
+
+def test_a_cache_from_before_the_close_is_not_reused_after_it(tmp_path):
+    bars = make_bars(30, end=date(2026, 12, 23))
+    calls = []
+
+    def fetch(symbol):
+        calls.append(symbol)
+        return tuple(bars)
+
+    before = datetime(2026, 12, 23, 21, 5, tzinfo=UTC)  # 16:05 New York, not settled
+    load_series(["AAA"], cache_dir=tmp_path, now=before, fetch=fetch)
+    entry = load_series(["AAA"], cache_dir=tmp_path, now=before + timedelta(minutes=15), fetch=fetch)["AAA"]
+    assert calls == ["AAA", "AAA"] and entry.last.day == date(2026, 12, 23)

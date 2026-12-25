@@ -63,3 +63,9 @@ def test_bad_files_are_rejected_with_a_pointer(text, fragment):
 def test_missing_file_says_what_to_do(tmp_path):
     with pytest.raises(HoldingsError, match="holdings.example.toml"):
         load_holdings(tmp_path / "holdings.toml")
+
+
+def test_a_misspelled_table_is_an_error_not_an_empty_portfolio():
+    text = 'as_of = 2026-12-24\ncash = 10\n[[position]]\nsymbol = "AAA"\nshares = 1\nsector = "x"\n'
+    with pytest.raises(HoldingsError, match="position"):
+        parse_holdings(text)

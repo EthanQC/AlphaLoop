@@ -8,6 +8,7 @@ until the read-only Longbridge quote adapter exists; when that lands, this sourc
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -17,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from time import sleep
 from zoneinfo import ZoneInfo
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -83,25 +85,36 @@ def parse_sina_daily(body: str) -> tuple[Bar, ...]:
     return tuple(bars[d] for d in sorted(bars))
 
 
-def fetch_sina_daily(symbol: str, timeout: float = 90.0) -> tuple[Bar, ...]:
-    """Fetch the full daily history. Uses the proxy settings of the environment."""
+def fetch_sina_daily(
+    symbol: str, timeout: float = 90.0, attempts: int = 3, pause: Callable[[float], None] = sleep
+) -> tuple[Bar, ...]:
+    """Fetch the full daily history, retrying a dropped connection. Uses the environment's proxy settings."""
     request = urllib.request.Request(
         _SINA_URL.format(symbol=symbol.lower()),
         headers={"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn/"},
     )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 (fixed https URL)
-            body = response.read().decode("utf-8", "replace")
-    except OSError as exc:
-        raise PriceSourceError(f"{type(exc).__name__}: {exc}") from exc
-    return parse_sina_daily(body)
+    error = "no attempt was made"
+    for attempt in range(attempts):
+        if attempt:
+            pause(2.0 * attempt)
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 (fixed https URL)
+                return parse_sina_daily(response.read().decode("utf-8", "replace"))
+        except (OSError, http.client.HTTPException, PriceSourceError) as exc:
+            error = f"{type(exc).__name__}: {exc}"
+    raise PriceSourceError(error)
 
 
 def completed_sessions(bars: Iterable[Bar], now: datetime) -> tuple[Bar, ...]:
     """Drop the bar of a session that is still open (or not yet settled) at `now`."""
-    local = now.astimezone(NEW_YORK)
-    cutoff = local.date() if local.time() >= CLOSE_SETTLED else local.date() - timedelta(days=1)
+    cutoff = settled_through(now)
     return tuple(b for b in bars if b.day <= cutoff)
+
+
+def settled_through(now: datetime) -> date:
+    """The last calendar day whose closing bar can be final at `now`."""
+    local = now.astimezone(NEW_YORK)
+    return local.date() if local.time() >= CLOSE_SETTLED else local.date() - timedelta(days=1)
 
 
 def _cache_path(cache_dir: Path, symbol: str) -> Path:
@@ -140,18 +153,24 @@ def _load_one(
     reuse_within: timedelta,
 ) -> PriceSeries:
     cached = _read_cache(cache_dir, symbol)
-    if cached and (not refresh or now - cached[1] < reuse_within):
-        return PriceSeries(symbol, completed_sessions(cached[0], now), cached[1], True, None)
+    if cached:
+        # A bar is final only if it had settled when it was fetched. Judge cached bars by their fetch
+        # time, so a bar that was still moving then can never pass as a close later.
+        cached = (completed_sessions(cached[0], cached[1]), cached[1])
+    recent = cached and now - cached[1] < reuse_within and settled_through(cached[1]) == settled_through(now)
+    if cached and (not refresh or recent):
+        return PriceSeries(symbol, cached[0], cached[1], True, None)
     if not refresh:
         return PriceSeries(symbol, (), None, True, "no cached bars and refresh is off")
     try:
-        bars = fetch(symbol)
-    except PriceSourceError as exc:
+        bars = completed_sessions(fetch(symbol), now)
+    except Exception as exc:  # whatever one symbol's download does, the other symbols still get a card
+        reason = str(exc) if isinstance(exc, PriceSourceError) else f"{type(exc).__name__}: {exc}"
         if cached:
-            return PriceSeries(symbol, completed_sessions(cached[0], now), cached[1], True, str(exc))
-        return PriceSeries(symbol, (), None, False, str(exc))
+            return PriceSeries(symbol, cached[0], cached[1], True, reason)
+        return PriceSeries(symbol, (), None, False, reason)
     _write_cache(cache_dir, symbol, bars, now)
-    return PriceSeries(symbol, completed_sessions(bars, now), now, False, None)
+    return PriceSeries(symbol, bars, now, False, None)
 
 
 def load_series(

@@ -20,6 +20,15 @@ from .prices import PriceSeries
 from .volatility import METHOD, Forecast, split_factor
 
 _TABLES = ("runs", "judgments", "outcomes", "snapshots")
+# What makes a row "the same row". An insert that meets an existing one is refused by a trigger, so
+# INSERT OR REPLACE cannot swap a recorded judgement for another on any connection.
+_ROW_KEYS = {
+    "runs": "run_id = NEW.run_id",
+    "judgments": "id = NEW.id OR (symbol = NEW.symbol AND kind = NEW.kind"
+    " AND origin_day = NEW.origin_day AND method = NEW.method)",
+    "outcomes": "id = NEW.id OR judgment_id = NEW.judgment_id",
+    "snapshots": "id = NEW.id",
+}
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     run_id      TEXT PRIMARY KEY,
@@ -91,8 +100,16 @@ class Ledger:
         self._db = sqlite3.connect(path)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")
+        # With this on, INSERT OR REPLACE fires the DELETE triggers below instead of slipping past them.
+        self._db.execute("PRAGMA recursive_triggers = ON")
         with self._db:
             self._db.executescript(_SCHEMA)
+            for table in _TABLES:
+                self._db.execute(
+                    f"CREATE TRIGGER IF NOT EXISTS {table}_no_overwrite BEFORE INSERT ON {table} BEGIN "
+                    f"SELECT RAISE(ABORT, 'the ledger is append-only') "
+                    f"WHERE EXISTS (SELECT 1 FROM {table} WHERE {_ROW_KEYS[table]}); END"
+                )
             for table in _TABLES:
                 for verb in ("UPDATE", "DELETE"):
                     self._db.execute(
@@ -200,9 +217,12 @@ class Ledger:
         evidence_n,
         evidence_coverage,
     ) -> bool:
+        # The first judgement made from an origin session stands; a later one is not stored over it.
+        if self.recorded(symbol, kind, origin_day) is not None:
+            return False
         with self._db:
             cursor = self._db.execute(
-                "INSERT OR IGNORE INTO judgments (run_id, created_at, symbol, kind, stat, horizon_sessions,"
+                "INSERT INTO judgments (run_id, created_at, symbol, kind, stat, horizon_sessions,"
                 " nominal, lower, upper, origin_day, origin_price, target_day, evidence_level, evidence_n,"
                 " evidence_coverage, method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
@@ -225,6 +245,13 @@ class Ledger:
                 ),
             )
         return cursor.rowcount == 1
+
+    def recorded(self, symbol: str, kind: str, origin_day: date) -> sqlite3.Row | None:
+        """The judgement already held for this symbol, kind and origin session (current method)."""
+        return self._db.execute(
+            "SELECT * FROM judgments WHERE symbol = ? AND kind = ? AND origin_day = ? AND method = ?",
+            (symbol, kind, origin_day.isoformat(), METHOD),
+        ).fetchone()
 
     def _pending(self) -> list[sqlite3.Row]:
         return self._db.execute(
@@ -256,6 +283,9 @@ class Ledger:
             note: str | None = None
             if abs(bars[origin].close / row["origin_price"] - 1) > _ORIGIN_TOLERANCE:
                 note = "void: the price source now reports a different close for the origin session"
+            elif window[-1].day.isoformat() != row["target_day"]:
+                # Counting bars only equals counting sessions when no bar is missing.
+                note = "void: the bars do not line up with the target session (missing bar or closed market)"
             elif any(split_factor(bars[i - 1].close, bars[i].close) for i in range(origin + 1, target + 1)):
                 note = "void: suspected split inside the target window"
             else:
@@ -267,12 +297,15 @@ class Ledger:
                     realized = max(b.high for b in window)
                 lower, upper = row["lower"], row["upper"]
                 hit = int((lower is None or realized >= lower) and (upper is None or realized <= upper))
-            with self._db:
-                self._db.execute(
-                    "INSERT INTO outcomes (judgment_id, scored_at, target_day, realized, hit, note)"
-                    " VALUES (?, ?, ?, ?, ?, ?)",
-                    (row["id"], _iso(now), window[-1].day.isoformat(), realized, hit, note),
-                )
+            try:
+                with self._db:
+                    self._db.execute(
+                        "INSERT INTO outcomes (judgment_id, scored_at, target_day, realized, hit, note)"
+                        " VALUES (?, ?, ?, ?, ?, ?)",
+                        (row["id"], _iso(now), window[-1].day.isoformat(), realized, hit, note),
+                    )
+            except sqlite3.IntegrityError:
+                continue  # another run scored it in the meantime
             scored += 1
         return scored
 

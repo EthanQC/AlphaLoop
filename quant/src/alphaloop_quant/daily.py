@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 
 from .discipline import BREACH, UNKNOWN, DisciplineReport, check_discipline
@@ -21,6 +21,7 @@ from .sessions import (
 from .volatility import (
     METHOD,
     POOL_MIN,
+    Evidence,
     Forecast,
     InsufficientHistory,
     forecasts,
@@ -30,6 +31,7 @@ from .volatility import (
 
 HOLDINGS_STALE_AFTER = 3  # sessions since holdings.as_of before the card warns
 EVENT_WINDOW_SESSIONS = 5
+RULE_SECOND_BUY = "rule_second_buy"
 
 
 @dataclass(frozen=True)
@@ -114,31 +116,51 @@ def build_card(
             continue
         closes[symbol] = last.close
         splits = tuple(suspected_splits(entry.bars))
+        rule_price = second_buy_rule_price(entry.bars)
+        if rule_price is not None:
+            if ledger.add_rule_price(run_id, now, symbol, RULE_SECOND_BUY, rule_price, last.day, last.close):
+                new_judgments += 1
+            else:
+                rule_price = ledger.recorded(symbol, RULE_SECOND_BUY, last.day)["lower"]
         try:
             found = forecasts(entry.bars)
         except InsufficientHistory:
             note = f"干净的历史不足 {POOL_MIN} 个交易日（约一年），未出区间"
-            lines.append(SymbolLine(symbol, symbol in held, last.day, last.close, {}, None, note, splits))
+            lines.append(
+                SymbolLine(symbol, symbol in held, last.day, last.close, {}, rule_price, note, splits)
+            )
             continue
+        # The card shows what the ledger holds. The first judgement made from an origin session stands:
+        # when a later run computes something else (the source restated a bar), the recorded one is shown.
+        # And a range is only a forecast if it was recorded before its first target session opened.
+        late = now >= session_hours(session_after(last.day, 1))[0]
+        shown: dict[str, Forecast] = {}
+        restated = False
         for forecast in found:
-            target = session_after(forecast.origin_day, forecast.spec.horizon)
-            new_judgments += ledger.add_forecast(run_id, now, symbol, forecast, target)
-        rule_price = second_buy_rule_price(entry.bars)
-        if rule_price is not None:
-            new_judgments += ledger.add_rule_price(
-                run_id, now, symbol, "rule_second_buy", rule_price, last.day, last.close
-            )
+            kept = ledger.recorded(symbol, forecast.spec.kind, forecast.origin_day)
+            if kept is None:
+                if late:
+                    continue
+                target = session_after(forecast.origin_day, forecast.spec.horizon)
+                new_judgments += ledger.add_forecast(run_id, now, symbol, forecast, target)
+            else:
+                restated = restated or abs(kept["origin_price"] / forecast.origin_close - 1) > 1e-9
+                forecast = replace(
+                    forecast,
+                    lower=kept["lower"],
+                    upper=kept["upper"],
+                    origin_close=kept["origin_price"],
+                    evidence=Evidence(kept["evidence_n"], kept["evidence_coverage"]),
+                )
+            shown[forecast.spec.kind] = forecast
+        notes = []
+        if len(shown) < len(found):
+            notes.append("下一个交易日已经开盘，开盘后不再出新区间")
+        if restated:
+            notes.append("行情源改过这一天的收盘价；区间沿用首次记入台账的那一版")
+        note = "；".join(notes) or None
         lines.append(
-            SymbolLine(
-                symbol,
-                symbol in held,
-                last.day,
-                last.close,
-                {f.spec.kind: f for f in found},
-                rule_price,
-                None,
-                splits,
-            )
+            SymbolLine(symbol, symbol in held, last.day, last.close, shown, rule_price, note, splits)
         )
 
     report = check_discipline(holdings, closes)

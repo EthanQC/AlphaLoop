@@ -72,3 +72,20 @@ def test_rejections_and_network_errors_raise_without_leaking_the_url():
         with pytest.raises(FeishuError) as info:
             send({}, URL, post=post)
         assert "hook" not in str(info.value) and info.value.__cause__ is None
+
+
+@pytest.mark.parametrize("suffix", [" # my bot", "?x=1", "#frag", "/extra"])
+def test_a_url_with_anything_after_the_id_is_refused_without_repeating_it(suffix):
+    url = "https://open.feishu.cn/open-apis/bot/v2/hook/00000000-fake-fake-fake-000000000000" + suffix
+    with pytest.raises(FeishuError) as raised:
+        send({"msg_type": "text"}, url, post=lambda request, timeout: b"{}")
+    assert "00000000-fake" not in str(raised.value)
+
+
+def test_user_info_and_ports_are_refused():
+    for url in (
+        "https://open.feishu.cn@example.com/open-apis/bot/v2/hook/abc",
+        "https://open.feishu.cn:8443/open-apis/bot/v2/hook/abc",
+    ):
+        with pytest.raises(FeishuError):
+            send({"msg_type": "text"}, url, post=lambda request, timeout: b"{}")
