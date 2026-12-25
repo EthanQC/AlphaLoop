@@ -55,7 +55,7 @@ def test_card_records_every_number_it_shows_and_reruns_add_nothing(ledger):
         "回测",
     ):
         assert expected in text
-    assert "未配置" in text  # no events file
+    assert "没有宏观日历，也没有手写的 events.toml" in text
     for line in card.lines:  # every shown bound is in the rendered card
         assert f"{line.forecasts['close_1d_80'].lower:,.2f}" in text
 
@@ -164,3 +164,9 @@ def test_ranges_recorded_before_the_open_are_still_shown_after_it(ledger):
     later = build_card(HOLDINGS, series, datetime(2026, 12, 28, 15, 0, tzinfo=UTC), None, ledger)
     assert later.new_judgments == 0 and later.lines[0].note is None
     assert later.lines[0].forecasts["close_1d_80"].lower == first.lines[0].forecasts["close_1d_80"].lower
+
+
+def test_the_event_section_says_what_is_missing(ledger):
+    series = {"AAA": good("AAA", 1), "BBB": good("BBB", 2), "WWW": good("WWW", 3)}
+    card = build_card(HOLDINGS, series, NOW, None, ledger, "❌ 宏观日历没取到（timeout）")
+    assert "宏观日历没取到" in render_markdown(card)

@@ -110,9 +110,11 @@ def sections(card: Card) -> list[tuple[str, str]]:
         out.append(("自选", "\n\n".join(_symbol_block(line) for line in watched)))
 
     if card.events is None:
-        out.append(("未来 5 个交易日的事件", "未配置。财报和宏观日历目前只读手写的 events.toml。"))
+        out.append(("未来 5 个交易日的事件", card.event_note or "没有宏观日历，也没有手写的 events.toml。"))
     elif not card.events:
-        out.append(("未来 5 个交易日的事件", "events.toml 里没有落在这个窗口的事件。"))
+        out.append(
+            ("未来 5 个交易日的事件", "\n".join(filter(None, ["这个窗口里没有事件。", card.event_note])))
+        )
     else:
         rows = []
         for event in card.events:
@@ -120,6 +122,8 @@ def sections(card: Card) -> list[tuple[str, str]]:
             stamp = f"北京时间 {when:%m-%d %H:%M}" if when else f"美东 {event.day:%m-%d}（时间未填）"
             names = f"（{'、'.join(event.symbols)}）" if event.symbols else ""
             rows.append(f"{stamp}　{event.title}{names}")
+        if card.event_note:
+            rows.append(card.event_note)
         out.append(("未来 5 个交易日的事件", "\n".join(rows)))
 
     ledger = [f"本次新记入 {card.new_judgments} 条判断，新结算 {card.newly_scored} 条。"]

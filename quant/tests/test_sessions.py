@@ -97,3 +97,9 @@ def test_bad_event_files_are_rejected(text):
 
 def test_a_missing_events_file_is_not_an_error(tmp_path):
     assert load_events(tmp_path / "events.toml") is None
+
+
+def test_the_one_unscheduled_closure_on_record_is_not_a_session():
+    from alphaloop_quant.sessions import is_session
+
+    assert not is_session(date(2025, 1, 9)) and is_session(date(2025, 1, 10))

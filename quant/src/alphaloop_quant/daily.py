@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from .discipline import BREACH, UNKNOWN, DisciplineReport, check_discipline
 from .holdings import Holdings
@@ -58,7 +58,8 @@ class Card:
     report: DisciplineReport
     lines: tuple[SymbolLine, ...]
     failures: tuple[tuple[str, str], ...]  # (symbol, reason) for every symbol without a current bar
-    events: tuple[Event, ...] | None  # None: no events file
+    events: tuple[Event, ...] | None  # None: no events file and no calendar
+    event_note: str | None  # what is missing from the events, if anything
     forward: tuple[ForwardStat, ...]
     newly_scored: int
     new_judgments: int
@@ -80,12 +81,17 @@ class Card:
         )
 
 
+def _event_order(event: Event) -> tuple:
+    return (event.day, event.time_et is None, event.time_et or time(0), event.title)
+
+
 def build_card(
     holdings: Holdings,
     series: Mapping[str, PriceSeries],
     now: datetime,
     events: tuple[Event, ...] | None,
     ledger: Ledger,
+    event_note: str | None = None,
 ) -> Card:
     expected = last_completed_session(now)
     upcoming = next_open_session(now)
@@ -197,7 +203,7 @@ def build_card(
     if events is not None:
         first = now.astimezone(NEW_YORK).date()
         last_day = session_after(upcoming, EVENT_WINDOW_SESSIONS - 1)
-        visible = tuple(e for e in events if first <= e.day <= last_day)
+        visible = tuple(sorted((e for e in events if first <= e.day <= last_day), key=_event_order))
 
     return Card(
         generated_at=now,
@@ -211,6 +217,7 @@ def build_card(
         lines=tuple(lines),
         failures=tuple(failures),
         events=visible,
+        event_note=event_note,
         forward=ledger.forward_stats(),
         newly_scored=newly_scored,
         new_judgments=new_judgments,

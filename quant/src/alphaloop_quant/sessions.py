@@ -79,8 +79,13 @@ def holidays(year: int) -> frozenset[date]:
     return frozenset(d for d in days if d is not None)
 
 
+# Closures no rule produces. Checked against exchange_calendars 2022-01-03..2027-12-24: with this list the
+# sessions and the 13:00 closes are identical. A future one has to be added here when it is announced.
+UNSCHEDULED_CLOSURES = frozenset({date(2025, 1, 9)})  # national day of mourning
+
+
 def is_session(day: date) -> bool:
-    return day.weekday() < _SAT and day not in holidays(day.year)
+    return day.weekday() < _SAT and day not in holidays(day.year) and day not in UNSCHEDULED_CLOSURES
 
 
 def _closes_early(day: date) -> bool:

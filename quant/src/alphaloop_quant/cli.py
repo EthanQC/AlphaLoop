@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import card as card_view
+from . import macro
 from .daily import build_card
 from .feishu import FeishuError, send
 from .holdings import HoldingsError, load_holdings
@@ -60,7 +61,20 @@ def cmd_card(args: argparse.Namespace) -> int:
     with _ledger() as ledger:
         symbols = (*holdings.all_symbols(), *ledger.pending_symbols())
         series = load_series(symbols, cache_dir=data_dir() / "prices", now=now, refresh=not args.offline)
-        card = build_card(holdings, series, now, events, ledger)
+        event_note = "财报日不在自动日历里：要看财报日，写进 events.toml。"
+        if args.offline:
+            event_note = "离线运行，没有取宏观日历。" + event_note
+        else:
+            try:
+                rows = macro.fetch_us_calendar(now)
+            except macro.MacroSourceError as exc:
+                event_note = f"❌ 宏观日历没取到（{exc}），下面不含宏观数据日。" + event_note
+            else:
+                # Kept every day: the forecast that stood before a release cannot be fetched afterwards.
+                run = ledger.start_run("macro_calendar", now, {"source": macro.SOURCE, "rows": len(rows)})
+                ledger.add_snapshot(run, now, "macro_calendar", rows)
+                events = (*(events or ()), *macro.to_events(rows))
+        card = build_card(holdings, series, now, events, ledger, event_note)
     text = card_view.render_markdown(card)
 
     stamp = now.astimezone(BEIJING)
