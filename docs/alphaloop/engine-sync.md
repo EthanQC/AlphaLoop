@@ -9,7 +9,7 @@
 ```
 
 - `engine-upstream` 是一个孤儿分支，每次同步在上面加一个提交，内容是上游某个提交的整棵树（外加下面的布局调整）。它只由 `tools/sync-engine.sh` 写入，没有任何我方改动。脚本在调整布局之前会核对：解包出来的树必须与上游那个提交的树完全一致（tree id 相同），否则停下。`git archive` 会漏掉上游标了 `export-ignore` 的路径，这一步就是为了不让快照悄悄缺文件。
-- `engine-upstream` 是**本地分支**，`git clone` 不会创建它。全新克隆之后要先重建，脚本在它缺失时会打印可以照抄的命令：远端有同名分支时用 `git branch engine-upstream origin/engine-upstream`，没有时取 `reborn` 上最近一次合入的快照提交（那次合并的第二个父提交）。将来推送 `reborn` 时是否一并推送 `engine-upstream`，由仓库所有者决定。
+- `engine-upstream` 是**本地分支**，`git clone` 不会创建它。全新克隆之后要先重建，脚本在它缺失时会打印可以照抄的命令：远端有同名分支时用 `git branch engine-upstream origin/engine-upstream`，没有时取 `reborn` 上最近一次合入的快照提交（那次合并的第二个父提交）。`engine-upstream` 已按仓库所有者的决定随 `reborn` 一起推送到远端（2026-12-25），所以现在全新克隆之后走第一种。
 - `reborn` 通过普通的 `git merge engine-upstream` 接收更新。我方的引擎补丁、对 `industry/`、`site/`、`modules/` 的改写都是 `reborn` 上的普通提交；上游新增和删除的文件自动传播，冲突只出现在双方都改过的地方，也就是本来就该人工移植的地方。
 - 不把上游仓库加为 remote，不导入上游历史。同步脚本每次临时克隆一份，用完即删。
 - 当前快照的上游地址、完整提交 sha、提交时间记录在根目录的 `ENGINE_VERSION`（三行）。
@@ -96,7 +96,7 @@
 7. `npm ci`，然后 `tools/check.sh`；有数据库时再跑 `npm test`。
 8. 补丁有增减时更新本文的表格。
 
-脚本从不推送。是否推送、何时推送，由仓库所有者另行决定。
+脚本从不推送。2026-12-25 那次推送是所有者同意的；之后每次同步产生的新提交是否推送、何时推送，仍由仓库所有者决定。
 
 ## 同步后要检查什么
 

@@ -39,7 +39,7 @@ PATH="$dest/bin:$PATH" \
 docker stop alphaloop-test-pg
 ```
 
-第 2 步只适用于 x86-64 的 Linux。有 root 权限的机器可以改为从 PostgreSQL 官方软件源安装 `postgresql-client-17`；这条路没有在本仓库的验证里用过。
+第 2 步只适用于 x86-64 的 Linux。有 root 权限的机器可以改为从 PostgreSQL 官方软件源安装 `postgresql-client-17`；macOS 上可以改为安装 17 版的客户端（如 Homebrew 的 `postgresql@17`），把它的 `bin` 放到 `PATH` 最前。这两条路都没有在本仓库的验证里用过。
 
 `tools/check.sh` 里按名字跳过的两项架构守卫（表和列是否都被代码用到、每张表是否声明了保留类别），只在这里运行。
 

@@ -32,7 +32,7 @@
 | longport SDK 适配层：只限读取行情和账户的部分。向券商写入（提交、修改、撤销订单）的部分，在仓库所有者明确提出之前不移植，见根 `AGENTS.md` 第 3 节 | `apps/longbridge-cli/src/longport-adapter.ts`、`sdk-mapping.ts` |
 | 任务运行记录、心跳、失败分类与备份的思路 | `apps/openclaw-config/scripts/job-run-log.mjs`、`scheduled-job-heartbeat.mjs`、`backup-trading-data.mjs` |
 | 数据时间、新鲜度、降级状态的展示纪律 | `packages/shared-types/src/decision.ts`，`apps/openclaw-config/scripts/stock-analysis-freshness.mjs` |
-| 设计 token | `apps/platform-app/src/render/tokens.ts` |
+| 设计 token。配色、字体、圆角和浮层阴影已移植到 `site/brand/theme.css`（2026-12-25）。没有移植的是强调色和琥珀色的边框、外框的浅色值、暗色的页面底色、浅色的半透明导航底色，以及旧应用的结构样式（版式、卡片、标签）。旧文件因此还留着 | `apps/platform-app/src/render/tokens.ts` |
 
 ## 已删除与待清理
 

@@ -18,6 +18,12 @@
 #
 # Prints nothing on success. Returns 1 with a message on stderr when no usable install is found.
 
+if [ -z "${BASH_VERSION:-}" ]; then
+  echo "tools/env.sh: this file only works in bash, and this shell is not bash (macOS defaults to zsh)." >&2
+  echo "tools/env.sh: wrap the command instead:  bash -c '. tools/env.sh && npm ...'  (tools/check.sh already runs in bash)." >&2
+  return 1 2> /dev/null || exit 1
+fi
+
 if [ "${BASH_SOURCE[0]:-}" = "${0:-}" ]; then
   echo "tools/env.sh must be sourced, not executed:  . tools/env.sh" >&2
   exit 2
