@@ -13,10 +13,11 @@ import sqlite3
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from .prices import PriceSeries
+from .prices import Bar, PriceSeries
+from .sessions import last_completed_session, sessions_between
 from .volatility import METHOD, Forecast, split_factor
 
 _TABLES = ("runs", "judgments", "outcomes", "snapshots")
@@ -76,6 +77,23 @@ CREATE TABLE IF NOT EXISTS snapshots (
 # The origin close stored with a judgement must still be what the price source reports, or the series was
 # restated (for example back-adjusted) and the judgement cannot be scored against it.
 _ORIGIN_TOLERANCE = 0.005
+# Bars that do not line up with a judgement's target session (a bar is missing, or the market was closed on a
+# day the calendar counted) may still be filled in by the source. Scoring waits this many sessions past the
+# target before it gives up: an outcome row, once written, can never be replaced.
+VOID_AFTER_SESSIONS = 5
+# A symbol the source has stopped delivering (delisted, renamed) would otherwise stay open, and be
+# downloaded, for ever: this many sessions past the target, a judgement is given up when the source itself
+# has just answered and still has no bar for that session. A failed download, an offline run or an old
+# cache says nothing about the source, and never voids anything: a void can not be taken back.
+ABANDON_AFTER_SESSIONS = 20
+_ANSWER_IS_FRESH = timedelta(hours=24)
+_WAIT = "wait"
+
+
+@dataclass(frozen=True)
+class ScoreResult:
+    scored: int  # outcome rows written by this call: hits, misses and voids
+    waiting: int  # overdue and not settled yet (no bar, or bars that do not line up): left open
 
 
 @dataclass(frozen=True)
@@ -110,6 +128,14 @@ class Ledger:
                     f"SELECT RAISE(ABORT, 'the ledger is append-only') "
                     f"WHERE EXISTS (SELECT 1 FROM {table} WHERE {_ROW_KEYS[table]}); END"
                 )
+            # runs has no integer key of its own, so the trigger above cannot see an insert that names an
+            # existing rowid: on a connection without recursive_triggers, INSERT OR REPLACE would swap
+            # the row.
+            self._db.execute(
+                "CREATE TRIGGER IF NOT EXISTS runs_no_rowid_overwrite BEFORE INSERT ON runs BEGIN "
+                "SELECT RAISE(ABORT, 'the ledger is append-only') "
+                "WHERE EXISTS (SELECT 1 FROM runs WHERE rowid = NEW.rowid); END"
+            )
             for table in _TABLES:
                 for verb in ("UPDATE", "DELETE"):
                     self._db.execute(
@@ -268,52 +294,36 @@ class Ledger:
     def pending_symbols(self) -> tuple[str, ...]:
         return tuple(dict.fromkeys(row["symbol"] for row in self._pending()))
 
-    def score_pending(self, series: Mapping[str, PriceSeries], now: datetime) -> int:
-        """Score every judgement whose target session has a completed bar. Returns how many were scored."""
-        scored = 0
+    def score_pending(self, series: Mapping[str, PriceSeries], now: datetime) -> ScoreResult:
+        """Score every judgement whose target session has a completed bar that lines up with it."""
+        scored = waiting = 0
+        today = last_completed_session(now)
         for row in self._pending():
             entry = series.get(row["symbol"])
-            if entry is None or not entry.bars:
+            answered = (
+                entry is not None
+                and entry.error is None
+                and entry.fetched_at is not None
+                and now - entry.fetched_at <= _ANSWER_IS_FRESH
+            )
+            verdict = _settle(row, entry.bars if entry else (), today, answered)
+            if verdict is None:
                 continue
-            bars = entry.bars
-            origin_day = date.fromisoformat(row["origin_day"])
-            origin = next((i for i, b in enumerate(bars) if b.day == origin_day), None)
-            if origin is None:
+            if verdict == _WAIT:
+                waiting += 1
                 continue
-            target = origin + row["horizon_sessions"]
-            if target >= len(bars):
-                continue
-            window = bars[origin + 1 : target + 1]
-            realized: float | None = None
-            hit: int | None = None
-            note: str | None = None
-            if abs(bars[origin].close / row["origin_price"] - 1) > _ORIGIN_TOLERANCE:
-                note = "void: the price source now reports a different close for the origin session"
-            elif window[-1].day.isoformat() != row["target_day"]:
-                # Counting bars only equals counting sessions when no bar is missing.
-                note = "void: the bars do not line up with the target session (missing bar or closed market)"
-            elif any(split_factor(bars[i - 1].close, bars[i].close) for i in range(origin + 1, target + 1)):
-                note = "void: suspected split inside the target window"
-            else:
-                if row["stat"] == "close":
-                    realized = window[-1].close
-                elif row["stat"] == "low":
-                    realized = min(b.low for b in window)
-                else:
-                    realized = max(b.high for b in window)
-                lower, upper = row["lower"], row["upper"]
-                hit = int((lower is None or realized >= lower) and (upper is None or realized <= upper))
+            target_day, realized, hit, note = verdict
             try:
                 with self._db:
                     self._db.execute(
                         "INSERT INTO outcomes (judgment_id, scored_at, target_day, realized, hit, note)"
                         " VALUES (?, ?, ?, ?, ?, ?)",
-                        (row["id"], _iso(now), window[-1].day.isoformat(), realized, hit, note),
+                        (row["id"], _iso(now), target_day.isoformat(), realized, hit, note),
                     )
             except sqlite3.IntegrityError:
                 continue  # another run scored it in the meantime
             scored += 1
-        return scored
+        return ScoreResult(scored, waiting)
 
     def voided(self) -> int:
         """Judgements that reached their target but could not be scored."""
@@ -329,3 +339,48 @@ class Ledger:
 
     def counts(self) -> dict[str, int]:
         return {t: self._db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in _TABLES}
+
+
+def _settle(row: sqlite3.Row, bars: tuple[Bar, ...], today: date, answered: bool):
+    """What to do with one open judgement, given the bars now on hand.
+
+    `today` is the latest completed session; `answered` says the bars are what the source itself sent
+    within the last day (not a failed download, not an old cache).
+
+    None: the target session is not due, or only just. _WAIT: it is overdue and cannot be settled yet (no
+    bar for it, or bars that do not line up with it); the source may still fill the gap. Otherwise
+    (session, realized, hit, note) for the outcome row; a void has no realized value and no hit.
+    """
+    origin_day = date.fromisoformat(row["origin_day"])
+    target_day = date.fromisoformat(row["target_day"])
+    overdue = sessions_between(target_day, today)
+    abandoned = answered and overdue >= ABANDON_AFTER_SESSIONS
+    if not bars or bars[-1].day < target_day:
+        if abandoned:
+            note = f"void: the source has no bar for the target session {ABANDON_AFTER_SESSIONS} sessions on"
+            return target_day, None, None, note
+        return _WAIT if overdue >= VOID_AFTER_SESSIONS else None
+    last_day = bars[-1].day
+    origin = next((i for i, b in enumerate(bars) if b.day == origin_day), None)
+    if origin is not None and abs(bars[origin].close / row["origin_price"] - 1) > _ORIGIN_TOLERANCE:
+        note = "void: the price source now reports a different close for the origin session"
+        return target_day, None, None, note
+    target = None if origin is None else origin + row["horizon_sessions"]
+    if target is None or target >= len(bars) or bars[target].day != target_day:
+        # Counting bars only equals counting sessions when no bar is missing.
+        if sessions_between(target_day, last_day) < VOID_AFTER_SESSIONS and not abandoned:
+            return _WAIT
+        note = "void: the bars do not line up with the target session (missing bar or closed market)"
+        return target_day, None, None, note
+    if any(split_factor(bars[i - 1].close, bars[i].close) for i in range(origin + 1, target + 1)):
+        return target_day, None, None, "void: suspected split inside the target window"
+    window = bars[origin + 1 : target + 1]
+    if row["stat"] == "close":
+        realized = window[-1].close
+    elif row["stat"] == "low":
+        realized = min(b.low for b in window)
+    else:
+        realized = max(b.high for b in window)
+    lower, upper = row["lower"], row["upper"]
+    hit = int((lower is None or realized >= lower) and (upper is None or realized <= upper))
+    return target_day, realized, hit, None

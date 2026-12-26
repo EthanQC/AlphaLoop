@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from .daily import Card, SymbolLine
 from .discipline import BREACH, INFO, PASS, UNKNOWN
+from .ledger import ABANDON_AFTER_SESSIONS, VOID_AFTER_SESSIONS
 from .sessions import BEIJING
 
 _STATUS_MARK = {PASS: "✅", BREACH: "❌", UNKNOWN: "❓", INFO: "ℹ️"}
@@ -101,6 +102,10 @@ def sections(card: Card) -> list[tuple[str, str]]:
     if card.holdings_stale:
         holdings_line = f"❌ {holdings_line}，可能已过期，纪律检查按旧持仓算"
     status.append(holdings_line)
+    if card.backup_failed:
+        status.append(f"❌ 台账备份失败：{card.backup_note}")
+    elif card.backup_note:
+        status.append(f"台账备份：{card.backup_note}")
     out.append(("数据状态", "\n".join(status)))
 
     checks = [f"{_STATUS_MARK[c.status]} {c.title}\n　{c.detail}" for c in card.report.checks]
@@ -123,8 +128,14 @@ def sections(card: Card) -> list[tuple[str, str]]:
         rows = []
         for event in card.events:
             when = event.beijing()
-            stamp = f"北京时间 {when:%m-%d %H:%M}" if when else f"美东 {event.day:%m-%d}（时间未填）"
+            if when:
+                stamp = f"北京时间 {when:%m-%d %H:%M}"
+            else:
+                said = "盘前" in event.title or "盘后" in event.title  # the title names the part of the day
+                stamp = f"美东 {event.day:%m-%d}" + ("" if said else "（时间未填）")
             names = f"（{'、'.join(event.symbols)}）" if event.symbols else ""
+            if len(event.symbols) == 1 and event.title.startswith(f"{event.symbols[0]} "):
+                names = ""  # the title already leads with the symbol
             rows.append(f"{stamp}　{event.title}{names}")
         if card.event_note:
             rows.append(card.event_note)
@@ -139,6 +150,13 @@ def sections(card: Card) -> list[tuple[str, str]]:
         )
     else:
         ledger.append("前瞻 N=0：还没有到期并结算的判断。")
+    if card.waiting:
+        ledger.append(
+            f"有 {card.waiting} 条判断的目标日已过，但行情没取到或缺日线、对不上，先不结算："
+            "行情补齐就照常结算。"
+            f"目标日之后又出了 {VOID_AFTER_SESSIONS} 根日线还对不上，"
+            f"或过了 {ABANDON_AFTER_SESSIONS} 个交易日、行情源当天答复正常却仍然没有这一天，才作废。"
+        )
     if card.voided:
         ledger.append(f"作废 {card.voided} 条（疑似拆股、行情源改过基准价或缺日线），不计入上面的命中率。")
     out.append(("判断台账", "\n".join(ledger)))

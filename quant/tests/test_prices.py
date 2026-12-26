@@ -94,3 +94,25 @@ def test_a_cache_from_before_the_close_is_not_reused_after_it(tmp_path):
     load_series(["AAA"], cache_dir=tmp_path, now=before, fetch=fetch)
     entry = load_series(["AAA"], cache_dir=tmp_path, now=before + timedelta(minutes=15), fetch=fetch)["AAA"]
     assert calls == ["AAA", "AAA"] and entry.last.day == date(2026, 12, 23)
+
+
+def test_a_young_cache_that_lacks_the_expected_session_is_refreshed(tmp_path):
+    bars = make_bars(30, end=date(2026, 12, 23))
+    calls = []
+
+    def fetch(symbol):
+        calls.append(symbol)
+        # The first answer comes back without the day's bar (the source is late), the second has it.
+        return tuple(bars[:-1]) if len(calls) == 1 else tuple(bars)
+
+    after = datetime(2026, 12, 23, 21, 20, tzinfo=UTC)  # 16:20 New York: the session has settled
+    expected = date(2026, 12, 23)
+    first = load_series(["AAA"], cache_dir=tmp_path, now=after, fetch=fetch, expected_day=expected)["AAA"]
+    assert first.last.day == date(2026, 12, 22)
+    soon = after + timedelta(minutes=5)
+    second = load_series(["AAA"], cache_dir=tmp_path, now=soon, fetch=fetch, expected_day=expected)["AAA"]
+    assert calls == ["AAA", "AAA"] and second.last.day == expected and not second.from_cache
+    third = load_series(
+        ["AAA"], cache_dir=tmp_path, now=soon + timedelta(minutes=5), fetch=fetch, expected_day=expected
+    )["AAA"]
+    assert calls == ["AAA", "AAA"] and third.from_cache  # complete and young: the source is left alone

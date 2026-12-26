@@ -151,13 +151,22 @@ def _load_one(
     fetch: Callable[[str], tuple[Bar, ...]],
     refresh: bool,
     reuse_within: timedelta,
+    expected_day: date | None,
 ) -> PriceSeries:
     cached = _read_cache(cache_dir, symbol)
     if cached:
         # A bar is final only if it had settled when it was fetched. Judge cached bars by their fetch
         # time, so a bar that was still moving then can never pass as a close later.
         cached = (completed_sessions(cached[0], cached[1]), cached[1])
-    recent = cached and now - cached[1] < reuse_within and settled_through(cached[1]) == settled_through(now)
+    # A young cache stands in for the source only if it already holds the session the caller expects: a
+    # fetch made just after the close can come back without that day's bar, and must not block a retry.
+    complete = expected_day is None or bool(cached and cached[0] and cached[0][-1].day >= expected_day)
+    recent = (
+        cached
+        and complete
+        and now - cached[1] < reuse_within
+        and settled_through(cached[1]) == settled_through(now)
+    )
     if cached and (not refresh or recent):
         return PriceSeries(symbol, cached[0], cached[1], True, None)
     if not refresh:
@@ -182,8 +191,12 @@ def load_series(
     refresh: bool = True,
     reuse_within: timedelta = timedelta(minutes=30),
     max_workers: int = 6,
+    expected_day: date | None = None,
 ) -> dict[str, PriceSeries]:
     """Load every symbol, refreshing from the source unless the cache is younger than `reuse_within`.
+
+    `expected_day` is the latest session that should have a bar by now (sessions.last_completed_session);
+    a young cache that stops before it is refreshed anyway.
 
     A failed refresh falls back to the cache and reports the error; it never raises. Whether the bars are
     recent enough is the caller's decision (see daily.build_card).
@@ -193,5 +206,7 @@ def load_series(
     if not unique:
         return {}
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        results = pool.map(lambda s: _load_one(s, cache_dir, now, fetch, refresh, reuse_within), unique)
+        results = pool.map(
+            lambda s: _load_one(s, cache_dir, now, fetch, refresh, reuse_within, expected_day), unique
+        )
         return dict(zip(unique, results, strict=True))

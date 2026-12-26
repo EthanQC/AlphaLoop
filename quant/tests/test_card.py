@@ -180,3 +180,31 @@ def test_a_failed_refresh_served_from_a_current_cache_is_said_on_the_card(ledger
     assert card.refresh_failed == (("AAA", "URLError: timed out"),) and not card.failures
     assert len(card.lines[0].forecasts) == 5
     assert "AAA：这次刷新失败（URLError: timed out），用的是缓存" in render_markdown(card)
+
+
+def test_judgements_waiting_for_a_missing_bar_and_the_backup_are_said_on_the_card(ledger):
+    series = {s: good(s, i) for i, s in enumerate(("AAA", "BBB", "WWW"), 1)}
+    build_card(HOLDINGS, series, NOW, None, ledger)
+    later = datetime(2026, 12, 29, 22, 0, tzinfo=UTC)  # after the close of 2026-12-29
+    grown = {}
+    for symbol, entry in series.items():
+        last = entry.bars[-1]
+        extra = [
+            Bar(day, last.close, last.close * 1.001, last.close * 0.999, last.close, 1.0)
+            for day in (date(2026, 12, 28), date(2026, 12, 29))
+        ]
+        if symbol == "AAA":
+            extra = extra[1:]  # the source has no bar for AAA on 2026-12-28
+        grown[symbol] = PriceSeries(symbol, (*entry.bars, *extra), later, False, None)
+    card = build_card(HOLDINGS, grown, later, None, ledger)
+    assert card.newly_scored == 2 * 4 and card.waiting == 4 and card.voided == 0
+    text = render_markdown(card)
+    assert "有 4 条判断的目标日已过" in text and "又出了 5 根日线还对不上" in text
+    assert "过了 20 个交易日、行情源当天答复正常却仍然没有这一天，才作废" in text
+    assert "台账备份" not in text  # build_card makes no copy; the command line adds the result
+
+    done = replace(card, backup_note="已存 ledger-20261229T220000Z.sqlite（目录里共 3 份）")
+    assert "台账备份：已存 ledger-20261229T220000Z.sqlite" in render_markdown(done)
+    failed = replace(card, backup_note="OSError: disk full", backup_failed=True)
+    assert "❌ 台账备份失败：OSError: disk full" in render_markdown(failed)
+    assert failed.alert and feishu_payload(failed)["card"]["header"]["template"] == "red"

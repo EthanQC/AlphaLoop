@@ -65,6 +65,9 @@ class Card:
     new_judgments: int
     refresh_failed: tuple[tuple[str, str], ...] = ()  # (symbol, reason): current bar, but from the cache
     voided: int = 0  # judgements that could not be scored (split, restated close, missing bar)
+    waiting: int = 0  # overdue judgements left open: no bar for the target yet, or bars that do not line up
+    backup_note: str | None = None  # the ledger copy made after this card, or why there is none
+    backup_failed: bool = False
 
     @property
     def all_prices_failed(self) -> bool:
@@ -79,6 +82,7 @@ class Card:
         return (
             bool(self.failures)
             or self.holdings_stale
+            or self.backup_failed
             or any(c.status in (BREACH, UNKNOWN) for c in self.report.checks)
         )
 
@@ -99,7 +103,7 @@ def build_card(
     upcoming = next_open_session(now)
     session_open, session_close = session_hours(upcoming)
 
-    newly_scored = ledger.score_pending(series, now)
+    settled = ledger.score_pending(series, now)
     run_id = ledger.start_run("card", now, {"method": METHOD, "expected_bar_day": expected.isoformat()})
 
     held = set(holdings.held_symbols())
@@ -227,8 +231,9 @@ def build_card(
         events=visible,
         event_note=event_note,
         forward=ledger.forward_stats(),
-        newly_scored=newly_scored,
+        newly_scored=settled.scored,
         new_judgments=new_judgments,
         refresh_failed=tuple(refresh_failed),
         voided=ledger.voided(),
+        waiting=settled.waiting,
     )

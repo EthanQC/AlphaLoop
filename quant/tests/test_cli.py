@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from alphaloop_quant import cli
+from alphaloop_quant import cli, earnings, macro
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "holdings.example.toml"
 
@@ -45,6 +45,33 @@ def test_card_without_any_prices_still_writes_a_loud_card_and_exits_2(home, caps
     saved = list((home / "data" / "cards").glob("*.md"))
     assert len(saved) == 1 and "不是安静日" in saved[0].read_text(encoding="utf-8")
     assert (home / "data" / "ledger.sqlite").exists()
+    # Every card run copies the ledger and says so, on the card and in the log.
+    copies = list((home / "data" / "backups").glob("ledger-*.sqlite"))
+    assert len(copies) == 1 and f"台账备份：已存 {copies[0].name}" in out.out
+    assert f"backup: {copies[0]}" in out.err
+
+
+def test_a_failed_backup_is_on_the_card_and_in_the_exit_status(home, capsys, monkeypatch, tmp_path):
+    blocked = tmp_path / "blocked"
+    blocked.write_text("a file where the backup directory should be", encoding="utf-8")
+    monkeypatch.setenv("ALPHALOOP_BACKUP_DIR", str(blocked))
+    status = cli.main(["card", "--holdings", str(EXAMPLE), "--offline", "--no-send"])
+    out = capsys.readouterr()
+    assert "❌ 台账备份失败" in out.out and "backup: FAILED" in out.err
+    assert status == cli.EXIT_NO_DATA  # no prices is still the first thing wrong with this run
+
+
+def test_backup_command_and_ledger_summary(home, capsys):
+    assert cli.main(["backup"]) == cli.EXIT_BACKUP_FAILED  # nothing to copy yet
+    assert "no ledger" in capsys.readouterr().err
+    assert cli.main(["ledger"]) == cli.EXIT_OK  # creates the empty ledger
+    assert "backups: 0 in" in capsys.readouterr().out
+    assert cli.main(["backup"]) == cli.EXIT_OK
+    assert "1 kept, 0 removed" in capsys.readouterr().out
+    assert cli.main(["ledger"]) == cli.EXIT_OK
+    assert (
+        "backups: 1 in" in capsys.readouterr().out and len(list((home / "data" / "backups").iterdir())) == 1
+    )
 
 
 def test_missing_holdings_file_is_a_config_error(home, capsys):
@@ -75,3 +102,52 @@ def test_env_file_comments_and_quotes(tmp_path, monkeypatch):
     assert os.environ.get("AL_T_C") == "plain" and os.environ.get("AL_T_D") == "a#b"
     for key in ("AL_T_A", "AL_T_C", "AL_T_D"):
         monkeypatch.delenv(key, raising=False)
+
+
+def test_card_puts_both_calendars_on_the_card_and_keeps_them_apart(home, capsys, monkeypatch):
+    from datetime import UTC, datetime
+
+    from alphaloop_quant.ledger import Ledger
+    from alphaloop_quant.sessions import next_open_session
+
+    day = next_open_session(datetime.now(UTC))
+    monkeypatch.setattr(cli, "_load", lambda symbols, now, offline: {})  # no price source in tests
+    monkeypatch.setattr(macro, "fetch_us_calendar", lambda now: [])
+    found = {"MSFT": earnings.EarningsDate("MSFT", day, "盘后"), "KO": earnings.EarningsDate("KO", day, None)}
+    monkeypatch.setattr(earnings, "fetch_screen", lambda now: found)
+    assert cli.main(["card", "--holdings", str(EXAMPLE), "--no-send"]) == cli.EXIT_NO_DATA
+    out = capsys.readouterr().out
+    assert f"美东 {day:%m-%d}　MSFT 财报（盘后；来源 TradingView 选股器" in out
+    assert "KO 财报（盘前盘后未知" in out and "（MSFT）" not in out
+    # JNJ and XOM are stocks the source did not answer for; SPY is marked as a fund and is not listed.
+    assert "5 个标的里 2 个查到了未来 200 天内的财报日；查不到的：JNJ、XOM（" in out
+    assert "另有 1 个标成了基金或只有你手写的财报日，不算缺" in out
+    with Ledger(home / "data" / "ledger.sqlite") as ledger:
+        assert ledger.counts()["snapshots"] == 4  # both calendars, holdings, discipline
+
+    def down(now):
+        raise earnings.EarningsSourceError("TimeoutError: timed out")
+
+    monkeypatch.setattr(earnings, "fetch_screen", down)
+    monkeypatch.setattr(
+        macro, "fetch_us_calendar", lambda now: (_ for _ in ()).throw(macro.MacroSourceError("x"))
+    )
+    assert cli.main(["card", "--holdings", str(EXAMPLE), "--no-send"]) == cli.EXIT_NO_DATA
+    out = capsys.readouterr().out
+    assert "❌ 财报日历没取到（TimeoutError: timed out）" in out and "❌ 宏观日历没取到（x）" in out
+    assert "MSFT 财报" not in out
+
+    # Something nobody foresaw inside a calendar or the backup: the card still goes out and says what.
+    monkeypatch.setattr(macro, "fetch_us_calendar", lambda now: 1 / 0)
+    monkeypatch.setattr(earnings, "match", lambda *a: [][0])
+    monkeypatch.setattr(earnings, "fetch_screen", lambda now: found)
+    monkeypatch.setattr(cli.backup, "backup_ledger", lambda *a: (_ for _ in ()).throw(PermissionError("no")))
+    before = len(list((home / "data" / "cards").glob("*.md")))
+    assert cli.main(["card", "--holdings", str(EXAMPLE), "--no-send"]) == cli.EXIT_NO_DATA
+    out = capsys.readouterr()
+    assert "宏观日历没取到（ZeroDivisionError: division by zero）" in out.out
+    assert "财报日历没取到（IndexError: list index out of range）" in out.out
+    assert (
+        "❌ 台账备份失败：PermissionError: no" in out.out and "backup: FAILED, PermissionError: no" in out.err
+    )
+    assert len(list((home / "data" / "cards").glob("*.md"))) >= before  # saved (same minute: same file)
